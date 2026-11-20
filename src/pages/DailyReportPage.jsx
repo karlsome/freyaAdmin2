@@ -190,9 +190,9 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
   const statusItems = useMemo(() => {
     const nChecked = byFactory.filter((f) => statusOf(f) === "checked").length;
     return [
-      { key: "unchecked", label: isJa ? "未確認" : "Unchecked", icon: "radio_button_unchecked", badge: byFactory.length - nChecked },
+      { key: "unchecked", label: isJa ? "未確認" : "To check", icon: "radio_button_unchecked", badge: byFactory.length - nChecked },
       { key: "checked", label: isJa ? "確認済" : "Checked", icon: "task_alt", badge: nChecked },
-      { key: "all", label: isJa ? "すべて" : "All", badge: byFactory.length },
+      { key: "all", label: isJa ? "すべて" : "All", icon: "list", badge: byFactory.length },
     ];
   }, [byFactory, statusOf, isJa]);
 
@@ -200,14 +200,14 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
     () =>
       ["All", ...factories].map((f) => ({
         key: f,
-        label: f === "All" ? (isJa ? "全工場" : "All") : f,
+        label: f === "All" ? (isJa ? "全工場" : "All factories") : f,
         badge: findings.filter((x) => (f === "All" || x.facs.includes(f)) && (status === "all" || statusOf(x) === status)).length,
       })),
     [factories, findings, isJa, status, statusOf]
   );
   const categoryItems = useMemo(
     () =>
-      [{ key: "all", label: isJa ? "すべて" : "All", badge: byStatus.length }].concat(
+      [{ key: "all", label: isJa ? "すべての種類" : "Any type", badge: byStatus.length }].concat(
         Object.entries(CATEGORY_META).map(([key, meta]) => {
           const n = byStatus.filter((f) => f.cat === key).length;
           return { key, label: isJa ? meta.ja : meta.en, icon: meta.icon, badge: n, disabled: n === 0 };
@@ -355,9 +355,65 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
               : tiles.map((tile) => <StatSummaryCard key={tile.label} variant="freya" loading={loading} {...tile} />)}
           </div>
 
-          <div className="pb-1 border-b border-[var(--border)] flex flex-wrap items-start justify-between gap-x-4">
-            <LiquidSegmentedControl items={categoryItems} activeKey={category} onChange={setCategory} className="mb-3" />
-            <LiquidSegmentedControl items={statusItems} activeKey={status} onChange={setStatus} className="mb-3" />
+          {/* Main tabs = checked status; below them, card types as filter chips. */}
+          <div className="space-y-3">
+            <div role="tablist" aria-label={isJa ? "確認状況" : "Check status"} className="flex flex-wrap border-b border-[var(--border)]">
+              {statusItems.map((it) => {
+                const active = status === it.key;
+                return (
+                  <button
+                    key={it.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setStatus(it.key)}
+                    className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 text-[13px] font-semibold transition-colors ${
+                      active
+                        ? "border-[var(--freya-blue)] text-[var(--freya-blue)]"
+                        : "border-transparent text-[var(--text-muted)] hover:border-[var(--border)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <span className="material-symbols-outlined" style={{ fontSize: 18 }}>{it.icon}</span>
+                    {it.label}
+                    <span
+                      className={`freya-tabular min-w-[20px] rounded-full px-1.5 py-0.5 text-[11px] leading-none text-center ${
+                        active ? "bg-[var(--freya-blue)] text-white" : "bg-[var(--surface-subtle)] text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      {it.badge}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label={isJa ? "種類で絞り込み" : "Filter by type"}>
+              <span className="freya-label mr-1">{isJa ? "種類" : "Type"}</span>
+              {categoryItems.map((it) => {
+                const active = category === it.key;
+                const off = it.disabled && !active;
+                return (
+                  <button
+                    key={it.key}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={off}
+                    onClick={() => setCategory(it.key)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-semibold transition-colors ${
+                      active
+                        ? "border-[var(--freya-blue)] bg-[var(--freya-blue-subtle)] text-[var(--freya-blue)]"
+                        : off
+                          ? "border-[var(--border)] text-[var(--text-muted)] opacity-50 cursor-not-allowed"
+                          : "border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {it.icon && <span className="material-symbols-outlined" style={{ fontSize: 15 }}>{it.icon}</span>}
+                    {it.label}
+                    <span className="freya-tabular opacity-70">{it.badge}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {loading && !report ? (
