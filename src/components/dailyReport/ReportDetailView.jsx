@@ -114,10 +114,6 @@ export default function ReportDetailView({ finding, text, isJa, date, checked, o
               <span className="material-symbols-outlined" style={{ fontSize: 18 }}>{checked ? "check_circle" : "radio_button_unchecked"}</span>
               {checked ? (isJa ? "確認済" : "Checked") : isJa ? "確認済にする" : "Mark as checked"}
             </button>
-            <button type="button" onClick={onClose} className="freya-btn-primary">
-              <span className="material-symbols-outlined" style={{ fontSize: 18 }}>arrow_back</span>
-              {isJa ? "レポートに戻る" : "Back to report"}
-            </button>
           </div>
         </div>
 
