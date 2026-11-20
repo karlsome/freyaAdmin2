@@ -2,16 +2,15 @@ import { useEffect, useState } from "react";
 import { fetchDailyReportSummary } from "../services/api";
 
 /**
- * Number of findings in yesterday's Daily Report — the same number as the
+ * Number of findings in today's Daily Report — the same number as the
  * report page's "All" tab. The page broadcasts DAILY_REPORT_EVENT whenever it
  * loads or refreshes a report, so the bell and the page never disagree.
  */
 export const DAILY_REPORT_EVENT = "dailyReport:count";
 const POLL_MS = 10 * 60 * 1000;
 
-export function yesterdayLocal() {
+export function todayLocal() {
   const d = new Date();
-  d.setDate(d.getDate() - 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
@@ -26,13 +25,13 @@ export function useDailyReportCount() {
   useEffect(() => {
     let alive = true;
     const load = () =>
-      fetchDailyReportSummary(yesterdayLocal())
+      fetchDailyReportSummary(todayLocal())
         .then((s) => alive && setCount(Number(s.count) || 0))
         .catch(() => {});
     load();
     const timer = setInterval(load, POLL_MS);
     const onAnnounce = (e) => {
-      if (e.detail?.date === yesterdayLocal()) setCount(Number(e.detail.count) || 0);
+      if (e.detail?.date === todayLocal()) setCount(Number(e.detail.count) || 0);
     };
     window.addEventListener(DAILY_REPORT_EVENT, onAnnounce);
     return () => {

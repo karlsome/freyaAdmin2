@@ -27,8 +27,8 @@ function shiftDate(dateStr, n) {
   d.setDate(d.getDate() + n);
   return fmtDate(d);
 }
-function yesterday() {
-  return shiftDate(fmtDate(new Date()), -1);
+function todayStr() {
+  return fmtDate(new Date());
 }
 function longDate(dateStr, isJa) {
   const d = new Date(`${dateStr}T00:00:00`);
@@ -70,7 +70,7 @@ export default function DailyReportPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const today = fmtDate(new Date());
   const rawDate = searchParams.get("date");
-  const date = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) && rawDate <= today ? rawDate : yesterday();
+  const date = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) && rawDate <= today ? rawDate : todayStr();
   const factory = searchParams.get("factory") || "All";
   const openParam = searchParams.get("open"); // a finding id, e.g. from the top-bar bell
 

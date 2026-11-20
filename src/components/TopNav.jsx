@@ -153,7 +153,7 @@ export default function TopNav({ authUser, isDark, onLogout, onOpenMobileNav, on
         </button>
 
         {/* Notifications */}
-        {/* Notifications = yesterday's Daily Report findings (popup list, 15 at a time) */}
+        {/* Notifications = today's Daily Report findings (popup list, 15 at a time) */}
         <NotificationBell />
 
         {/* User Profile Avatar with Dropdown */}
