@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
 import ChartJS from "../analytics/chartSetup";
 import { CATEGORY_META, SEVERITY_META, columnLabel, fmtUnit, formatCell, md } from "../../utils/dailyReportText";
 import useEscapeClose from "../../hooks/useEscapeClose";
@@ -81,10 +80,18 @@ export default function ReportDetailView({ finding, text, isJa, date, checked, o
   // Escape closes the top-most modal (not while a record modal is open on top)
   useEscapeClose(onClose, !escDisabled);
 
-  // Portal to <body> so it covers the top bar and sidebar too.
-  return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={text.title} className="fixed inset-0 z-[60] overflow-y-auto bg-[var(--page-bg)]">
-      <div className="mx-auto max-w-[1240px] px-4 sm:px-6 md:px-8 pt-6 pb-16 space-y-5">
+  // Rendered inside the report page (sidebar + top bar stay), in place of the card grid.
+  return (
+    <article aria-label={text.title} className="space-y-5">
+      <button
+        type="button"
+        onClick={onClose}
+        className="inline-flex items-center gap-1 text-[13px] font-semibold text-[var(--freya-blue)] hover:underline"
+      >
+        <span className="material-symbols-outlined" style={{ fontSize: 18 }}>arrow_back</span>
+        {isJa ? "デイリーレポート" : "Daily Report"}
+      </button>
+      <div className="space-y-5">
         <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between pb-4 border-b border-[var(--border)]">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -107,9 +114,9 @@ export default function ReportDetailView({ finding, text, isJa, date, checked, o
               <span className="material-symbols-outlined" style={{ fontSize: 18 }}>{checked ? "check_circle" : "radio_button_unchecked"}</span>
               {checked ? (isJa ? "確認済" : "Checked") : isJa ? "確認済にする" : "Mark as checked"}
             </button>
-            <button type="button" onClick={onClose} className="freya-btn-primary" aria-label={isJa ? "閉じる" : "Close"}>
-              <span className="material-symbols-outlined" style={{ fontSize: 18 }}>close_fullscreen</span>
-              {isJa ? "閉じる" : "Close"}
+            <button type="button" onClick={onClose} className="freya-btn-primary">
+              <span className="material-symbols-outlined" style={{ fontSize: 18 }}>arrow_back</span>
+              {isJa ? "レポートに戻る" : "Back to report"}
             </button>
           </div>
         </div>
@@ -236,7 +243,6 @@ export default function ReportDetailView({ finding, text, isJa, date, checked, o
           </section>
         )}
       </div>
-    </div>,
-    document.body
+    </article>
   );
 }

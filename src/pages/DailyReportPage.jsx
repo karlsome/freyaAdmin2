@@ -131,6 +131,14 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
   useEffect(() => {
     modalRecordRef.current = modalRecord;
   }, [modalRecord]);
+  // The card view replaces the grid in place: start it at the top, and return to where the list was.
+  const scrollRef = useRef(null);
+  const savedScroll = useRef(0);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = openId ? 0 : savedScroll.current;
+  }, [openId]);
   const closeBypass = useCallback(() => setBypassView(null), []);
   const closeRecordsView = useCallback(() => {
     if (!modalRecordRef.current) setRecordsView(null);
@@ -248,6 +256,10 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
   );
 
   const openFinding = findings.find((f) => f.id === openId);
+  const openCard = (id) => {
+    savedScroll.current = scrollRef.current?.scrollTop || 0;
+    setOpenId(id);
+  };
   const toggleCheck = (id) => {
     const next = new Set(checked);
     if (next.has(id)) next.delete(id);
@@ -257,7 +269,9 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
   };
 
   return (
-    <section className="w-full h-screen overflow-y-auto space-y-6 pt-20 px-4 sm:px-6 md:px-8 pb-16">
+    <section ref={scrollRef} className="w-full h-screen overflow-y-auto space-y-6 pt-20 px-4 sm:px-6 md:px-8 pb-16">
+      {!openFinding && (
+        <>
       <PageHeader
         eyebrow={t("factories")}
         title={
@@ -360,13 +374,15 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
                       text={texts.get(f.id)}
                       isJa={isJa}
                       checked={checked.has(f.id)}
-                      onOpen={() => setOpenId(f.id)}
+                      onOpen={() => openCard(f.id)}
                     />
                   ))}
                 </div>
               </section>
             ))
           )}
+        </>
+      )}
         </>
       )}
 
