@@ -284,7 +284,6 @@ export default function CalcModal({ item, unit, isJa, sevColor, onClose, onOpenR
       title={item.label}
       subtitle={`${fmtUnit(item.today, unit)} ${L("vs", "vs")} ${fmtUnit(item.normal, unit)}${scope ? ` · ${scope}` : ""}`}
       maxWidth="max-w-4xl"
-      align="start"
       zIndex="z-[70]"
     >
       <div className="max-h-[75vh] overflow-y-auto px-6 py-5 space-y-4">{body}</div>

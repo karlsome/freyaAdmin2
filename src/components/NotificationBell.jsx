@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useLanguage } from "../contexts/LanguageContext";
 import { fetchDailyReportList } from "../services/api";
-import { useDailyReportCount, todayLocal } from "../hooks/useDailyReportCount";
+import { readChecked, useDailyReportCount, todayLocal } from "../hooks/useDailyReportCount";
 import { CATEGORY_META, SEVERITY_META, describeFinding } from "../utils/dailyReportText";
 import "./dailyReport/dailyReport.css";
 import useEscapeClose from "../hooks/useEscapeClose";
@@ -29,7 +29,8 @@ export default function NotificationBell() {
     setLoading(true);
     setError("");
     const date = todayLocal();
-    fetchDailyReportList(date, { offset, limit: PAGE_SIZE })
+    // Checked findings are left out, like the report's default "Unchecked" view.
+    fetchDailyReportList(date, { offset, limit: PAGE_SIZE, exclude: [...readChecked(date)] })
       .then((page) => {
         setList((prev) => ({
           date: page.date,
@@ -94,7 +95,7 @@ export default function NotificationBell() {
             <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-outline">{isJa ? "デイリーレポート" : "Daily report"}</p>
               <p className="text-sm font-semibold text-on-surface truncate">
-                {isJa ? `本日（${list.date || todayLocal()}）· ${list.total || count || 0}件` : `Today (${list.date || todayLocal()}) · ${list.total || count || 0} findings`}
+                {isJa ? `本日（${list.date || todayLocal()}）· 未確認 ${list.total || count || 0}件` : `Today (${list.date || todayLocal()}) · ${list.total || count || 0} unchecked`}
               </p>
             </div>
             <span className="material-symbols-outlined text-outline" style={{ fontSize: 18 }}>summarize</span>
@@ -106,7 +107,7 @@ export default function NotificationBell() {
             ) : list.items.length === 0 && loading ? (
               Array.from({ length: 4 }).map((_, i) => <div key={i} className="m-1.5 h-14 rounded-xl bg-[var(--surface-subtle)] animate-pulse" />)
             ) : list.items.length === 0 ? (
-              <p className="px-3 py-6 text-center text-sm text-outline">{isJa ? "本日は今のところ目立った点はありません" : "Nothing has stood out today so far"}</p>
+              <p className="px-3 py-6 text-center text-sm text-outline">{isJa ? "未確認の項目はありません" : "Nothing left to check"}</p>
             ) : (
               <ul className="space-y-0.5">
                 {list.items.map((f) => {

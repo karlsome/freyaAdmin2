@@ -16,7 +16,7 @@ import StopCallDetailModal from "../components/StopCallDetailModal";
 import { fetchDailyReport } from "../services/api";
 import { useLanguage } from "../contexts/LanguageContext";
 import { useRecordModal } from "../hooks/useRecordModal";
-import { announceDailyReportCount } from "../hooks/useDailyReportCount";
+import { announceDailyReportCount, readChecked, writeChecked } from "../hooks/useDailyReportCount";
 import { CATEGORY_META, GROUPS, SEVERITY_META, describeFinding, fmtNum, fmtPct, processLabel } from "../utils/dailyReportText";
 import "../components/dailyReport/dailyReport.css";
 
@@ -37,21 +37,6 @@ function longDate(dateStr, isJa) {
   return d.toLocaleDateString(isJa ? "ja-JP" : "en-US", { weekday: "short", year: "numeric", month: "short", day: "numeric" });
 }
 
-// "Checked" marks are a per-viewer convenience, kept in this browser only.
-function readChecked(date) {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(`dailyReport.checked.${date}`) || "[]"));
-  } catch {
-    return new Set();
-  }
-}
-function writeChecked(date, set) {
-  try {
-    localStorage.setItem(`dailyReport.checked.${date}`, JSON.stringify([...set]));
-  } catch {
-    /* storage unavailable — marks just won't persist */
-  }
-}
 
 function useIsDarkMode() {
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains("dark"));
@@ -112,6 +97,7 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
   const [error, setError] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
   const [category, setCategory] = useState("all");
+  const [status, setStatus] = useState("unchecked"); // unchecked (default) | checked | all
   const [openId, setOpenId] = useState(initialOpenId || null);
   // The bell can ask for another card while this page is already open.
   const [seenOpenParam, setSeenOpenParam] = useState(initialOpenId);
@@ -163,7 +149,7 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
     fetchDailyReport(date, { refresh: refreshTick > 0 })
       .then((data) => {
         if (!alive) return;
-        announceDailyReportCount(data.date, data.findings?.length || 0);
+        announceDailyReportCount(data.date, (data.findings || []).map((f) => f.id));
         setReport(data);
         setError("");
         setLoading(false);
@@ -197,26 +183,37 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
     () => findings.filter((f) => activeFactory === "All" || f.facs.includes(activeFactory)),
     [findings, activeFactory]
   );
-  const visible = useMemo(() => byFactory.filter((f) => category === "all" || f.cat === category), [byFactory, category]);
+  const statusOf = useCallback((f) => (checked.has(f.id) ? "checked" : "unchecked"), [checked]);
+  // Checked cards leave the default view; the factory and category counts follow the status tab.
+  const byStatus = useMemo(() => byFactory.filter((f) => status === "all" || statusOf(f) === status), [byFactory, status, statusOf]);
+  const visible = useMemo(() => byStatus.filter((f) => category === "all" || f.cat === category), [byStatus, category]);
+  const statusItems = useMemo(() => {
+    const nChecked = byFactory.filter((f) => statusOf(f) === "checked").length;
+    return [
+      { key: "unchecked", label: isJa ? "未確認" : "Unchecked", icon: "radio_button_unchecked", badge: byFactory.length - nChecked },
+      { key: "checked", label: isJa ? "確認済" : "Checked", icon: "task_alt", badge: nChecked },
+      { key: "all", label: isJa ? "すべて" : "All", badge: byFactory.length },
+    ];
+  }, [byFactory, statusOf, isJa]);
 
   const factoryItems = useMemo(
     () =>
       ["All", ...factories].map((f) => ({
         key: f,
         label: f === "All" ? (isJa ? "全工場" : "All") : f,
-        badge: findings.filter((x) => f === "All" || x.facs.includes(f)).length,
+        badge: findings.filter((x) => (f === "All" || x.facs.includes(f)) && (status === "all" || statusOf(x) === status)).length,
       })),
-    [factories, findings, isJa]
+    [factories, findings, isJa, status, statusOf]
   );
   const categoryItems = useMemo(
     () =>
-      [{ key: "all", label: isJa ? "すべて" : "All", badge: byFactory.length }].concat(
+      [{ key: "all", label: isJa ? "すべて" : "All", badge: byStatus.length }].concat(
         Object.entries(CATEGORY_META).map(([key, meta]) => {
-          const n = byFactory.filter((f) => f.cat === key).length;
+          const n = byStatus.filter((f) => f.cat === key).length;
           return { key, label: isJa ? meta.ja : meta.en, icon: meta.icon, badge: n, disabled: n === 0 };
         })
       ),
-    [byFactory, isJa]
+    [byStatus, isJa]
   );
 
   const tiles = useMemo(() => {
@@ -358,8 +355,9 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
               : tiles.map((tile) => <StatSummaryCard key={tile.label} variant="freya" loading={loading} {...tile} />)}
           </div>
 
-          <div className="pb-1 border-b border-[var(--border)]">
+          <div className="pb-1 border-b border-[var(--border)] flex flex-wrap items-start justify-between gap-x-4">
             <LiquidSegmentedControl items={categoryItems} activeKey={category} onChange={setCategory} className="mb-3" />
+            <LiquidSegmentedControl items={statusItems} activeKey={status} onChange={setStatus} className="mb-3" />
           </div>
 
           {loading && !report ? (
@@ -369,7 +367,16 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
               ))}
             </div>
           ) : groups.length === 0 ? (
-            <EmptyState icon="task_alt" title={isJa ? "この条件で目立った点はありません" : "Nothing unusual in this filter"} />
+            status === "unchecked" && byFactory.length > 0 ? (
+              <EmptyState
+                icon="task_alt"
+                title={isJa ? "すべて確認済です" : "Everything here is checked"}
+              >
+                {isJa ? "確認済の項目は「確認済」タブで見られます。" : "Checked items are in the Checked tab."}
+              </EmptyState>
+            ) : (
+              <EmptyState icon="task_alt" title={isJa ? "この条件で目立った点はありません" : "Nothing unusual in this filter"} />
+            )
           ) : (
             groups.map((g) => (
               <section key={g.key} className="space-y-3">

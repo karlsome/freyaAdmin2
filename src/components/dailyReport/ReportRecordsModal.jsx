@@ -76,7 +76,7 @@ export default function ReportRecordsModal({ target, date, isJa, onClose, onOpen
     : L(`Records on ${md(date)} and their approval status`, `${md(date)}のレコードと承認状況`);
 
   return (
-    <ModalShell open onClose={onClose} eyebrow={isWorker ? target.factory : L("Approvals", "承認")} title={title} subtitle={subtitle} maxWidth="max-w-5xl" align="start" zIndex="z-[70]">
+    <ModalShell open onClose={onClose} eyebrow={isWorker ? target.factory : L("Approvals", "承認")} title={title} subtitle={subtitle} maxWidth="max-w-5xl" zIndex="z-[70]">
       <div className="max-h-[75vh] overflow-y-auto px-6 py-5 space-y-5">
         {state.error && !loading ? (
           <p className="text-sm text-[var(--status-defect)]">{state.error}</p>

@@ -87,7 +87,6 @@ export default function LeaderCallsModal({ leaderName, factory, date, isJa, onCl
       title={leaderName}
       subtitle={isJa ? "ストップコール対応（いつ・どこで）" : "Stop calls answered — when and where"}
       maxWidth="max-w-5xl"
-      align="start"
       zIndex="z-[70]"
     >
       <div className="max-h-[75vh] overflow-y-auto px-6 py-5 space-y-5">

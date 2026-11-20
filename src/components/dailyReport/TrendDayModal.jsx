@@ -69,7 +69,6 @@ export default function TrendDayModal({ date, findingId, day, title, isJa, onClo
       eyebrow={L("How this day was worked out", "この日の計算内訳")}
       title={`${md(day)} · ${title}`}
       maxWidth="max-w-4xl"
-      align="start"
       zIndex="z-[70]"
     >
       <div className="max-h-[75vh] overflow-y-auto px-6 py-5 space-y-4">
