@@ -6,8 +6,12 @@ import useEscapeClose from "../../hooks/useEscapeClose";
 // Canvas needs real colours, not CSS variables.
 const SEV_HEX = { high: "#DC2626", medium: "#D97706", info: "#64748B", ongoing: "#7C3AED", good: "#16A34A" };
 
-function TrendChart({ points, unit, color, isDark }) {
+function TrendChart({ points, unit, color, isDark, onPick }) {
   const canvasRef = useRef(null);
+  const pickRef = useRef(onPick);
+  useEffect(() => {
+    pickRef.current = onPick;
+  }, [onPick]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -31,9 +35,17 @@ function TrendChart({ points, unit, color, isDark }) {
         responsive: true,
         maintainAspectRatio: false,
         animation: false,
+        // Click a bar → how that day's value was worked out.
+        onClick: (_evt, elements) => {
+          const p = elements[0] && points[elements[0].index];
+          if (p && p.value != null) pickRef.current?.(p.date);
+        },
+        onHover: (evt, elements) => {
+          if (evt.native?.target) evt.native.target.style.cursor = elements.length ? "pointer" : "default";
+        },
         plugins: {
           legend: { display: false },
-          tooltip: { callbacks: { label: (ctx) => fmtUnit(ctx.parsed.y, unit) } },
+          tooltip: { callbacks: { label: (ctx) => fmtUnit(ctx.parsed.y, unit), footer: () => "Click for details / クリックで詳細" } },
         },
         scales: {
           x: { grid: { display: false } },
@@ -55,7 +67,7 @@ function TrendChart({ points, unit, color, isDark }) {
   );
 }
 
-export default function ReportDetailView({ finding, text, isJa, date, checked, onToggleCheck, onClose, onOpenRecord, onOpenLeader, onOpenBypass, onOpenWorker, onOpenGroup, isDark, escDisabled = false }) {
+export default function ReportDetailView({ finding, text, isJa, date, checked, onToggleCheck, onClose, onOpenRecord, onOpenLeader, onOpenBypass, onOpenWorker, onOpenGroup, onOpenCalc, onOpenDay, isDark, escDisabled = false }) {
   const cat = CATEGORY_META[finding.cat] || CATEGORY_META.data;
   const sev = SEVERITY_META[finding.sev] || SEVERITY_META.info;
   const points = finding.trend?.points || [];
@@ -134,8 +146,11 @@ export default function ReportDetailView({ finding, text, isJa, date, checked, o
 
         {hasTrend && (
           <section className="freya-card p-5 space-y-3">
-            <h3 className="text-h3 text-[var(--text-primary)]">{text.trendLabel}</h3>
-            <TrendChart points={points} unit={finding.trend.unit} color={SEV_HEX[finding.sev] || SEV_HEX.info} isDark={isDark} />
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-h3 text-[var(--text-primary)]">{text.trendLabel}</h3>
+              {onOpenDay && <span className="text-[12px] text-[var(--text-muted)]">{isJa ? "棒をクリックでその日の計算内訳" : "Click a bar to see how that day was worked out"}</span>}
+            </div>
+            <TrendChart points={points} unit={finding.trend.unit} color={SEV_HEX[finding.sev] || SEV_HEX.info} isDark={isDark} onPick={onOpenDay} />
           </section>
         )}
 
@@ -155,18 +170,39 @@ export default function ReportDetailView({ finding, text, isJa, date, checked, o
                   </span>
                 </div>
               </div>
-              {compare.map((c) => (
-                <div key={c.label} className="space-y-1.5">
-                  <div className="flex justify-between gap-3 text-[13px]">
-                    <span className="font-semibold text-[var(--text-primary)] truncate">{c.label}</span>
-                    <span className="freya-tabular text-[var(--text-muted)] whitespace-nowrap">
-                      {fmtUnit(c.today, unit)} <span className="opacity-70">vs</span> {fmtUnit(c.normal, unit)}
+              {compare.map((c) => {
+                // calc → "how was this calculated"; people / approvals rows reuse their own modals.
+                const open = c.calc ? () => onOpenCalc?.(c, unit) : c.worker ? () => onOpenWorker?.(c.worker) : c.group ? () => onOpenGroup?.(c.group) : null;
+                const inner = (
+                  <>
+                    <span className="flex justify-between gap-3 text-[13px]">
+                      <span className="font-semibold text-[var(--text-primary)] truncate">{c.label}</span>
+                      <span className={`freya-tabular whitespace-nowrap ${open ? "text-[var(--freya-blue)] font-semibold underline decoration-dotted underline-offset-4" : "text-[var(--text-muted)]"}`}>
+                        {fmtUnit(c.today, unit)} <span className="opacity-70">vs</span> {fmtUnit(c.normal, unit)}
+                        {open && <span className="material-symbols-outlined align-[-3px] ml-0.5" style={{ fontSize: 15 }}>info</span>}
+                      </span>
                     </span>
+                    <span className="block h-2.5 rounded-full" style={{ width: `${Math.max(1, (100 * (c.today || 0)) / max)}%`, background: sev.color }} />
+                    <span className="block h-2.5 rounded-full bg-[var(--border-strong)]" style={{ width: `${Math.max(1, (100 * (c.normal || 0)) / max)}%` }} />
+                  </>
+                );
+                return open ? (
+                  <button
+                    key={c.label}
+                    type="button"
+                    onClick={open}
+                    title={isJa ? "クリックで計算方法を表示" : "Click to see how this was calculated"}
+                    className="block w-full space-y-1.5 rounded-[6px] -mx-2 px-2 py-1 text-left hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--freya-blue)]"
+                    style={{ width: "calc(100% + 1rem)" }}
+                  >
+                    {inner}
+                  </button>
+                ) : (
+                  <div key={c.label} className="space-y-1.5">
+                    {inner}
                   </div>
-                  <span className="block h-2.5 rounded-full" style={{ width: `${Math.max(1, (100 * (c.today || 0)) / max)}%`, background: sev.color }} />
-                  <span className="block h-2.5 rounded-full bg-[var(--border-strong)]" style={{ width: `${Math.max(1, (100 * (c.normal || 0)) / max)}%` }} />
-                </div>
-              ))}
+                );
+              })}
             </section>
           )}
 

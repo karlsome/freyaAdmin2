@@ -1079,6 +1079,15 @@ export async function fetchReportRecords(date, { worker, factory, proc } = {}) {
   return res.json();
 }
 
+/** The records / calls behind one bar of a Daily Report card's trend chart. */
+export async function fetchTrendDay(date, id, day) {
+  const params = new URLSearchParams({ date, id, day });
+  const res = await fetch(`${BASE_URL}api/reports/daily/trend-day?${params}`);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Trend day failed (${res.status})`);
+  return body;
+}
+
 /** One page of compact findings for the bell popup (15 at a time). */
 export async function fetchDailyReportList(date, { offset = 0, limit = 15 } = {}) {
   const params = new URLSearchParams({ list: "1", offset: String(offset), limit: String(limit) });

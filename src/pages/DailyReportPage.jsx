@@ -10,6 +10,8 @@ import ReportDetailView from "../components/dailyReport/ReportDetailView";
 import LeaderCallsModal from "../components/dailyReport/LeaderCallsModal";
 import BypassDetailModal from "../components/dailyReport/BypassDetailModal";
 import ReportRecordsModal from "../components/dailyReport/ReportRecordsModal";
+import CalcModal from "../components/dailyReport/CalcModal";
+import TrendDayModal from "../components/dailyReport/TrendDayModal";
 import StopCallDetailModal from "../components/StopCallDetailModal";
 import { fetchDailyReport } from "../services/api";
 import { useLanguage } from "../contexts/LanguageContext";
@@ -142,6 +144,14 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
   const closeBypass = useCallback(() => setBypassView(null), []);
   const closeRecordsView = useCallback(() => {
     if (!modalRecordRef.current) setRecordsView(null);
+  }, []);
+  const [calcView, setCalcView] = useState(null); // { item, unit } — "how was this calculated"
+  const [dayView, setDayView] = useState(null); // trend bar date
+  const closeCalc = useCallback(() => {
+    if (!modalRecordRef.current) setCalcView(null);
+  }, []);
+  const closeDay = useCallback(() => {
+    if (!modalRecordRef.current) setDayView(null);
   }, []);
   const [stopCall, setStopCall] = useState(null); // event from flattenStopCalls
   // Stable callbacks: ModalShell re-registers as the top modal (for Esc) when onClose changes.
@@ -401,7 +411,32 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
           onOpenBypass={setBypassView}
           onOpenWorker={(w) => setRecordsView({ kind: "worker", ...w })}
           onOpenGroup={(g) => setRecordsView({ kind: "group", ...g })}
-          escDisabled={Boolean(modalRecord || leaderView || stopCall || bypassView || recordsView)}
+          onOpenCalc={(item, unit) => setCalcView({ item, unit })}
+          onOpenDay={setDayView}
+          escDisabled={Boolean(modalRecord || leaderView || stopCall || bypassView || recordsView || calcView || dayView)}
+        />
+      )}
+
+      {calcView && openFinding && (
+        <CalcModal
+          item={calcView.item}
+          unit={calcView.unit}
+          isJa={isJa}
+          sevColor={(SEVERITY_META[openFinding.sev] || SEVERITY_META.info).color}
+          onClose={closeCalc}
+          onOpenRecord={(r) => openRecord(r)}
+        />
+      )}
+
+      {dayView && openFinding && (
+        <TrendDayModal
+          date={date}
+          findingId={openFinding.id}
+          day={dayView}
+          title={texts.get(openFinding.id)?.trendLabel || ""}
+          isJa={isJa}
+          onClose={closeDay}
+          onOpenRecord={(r) => openRecord(r)}
         />
       )}
 
