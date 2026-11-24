@@ -418,13 +418,27 @@ function MaintenanceSection({ record, onPreview }) {
 // ─── KensaTraceSection ────────────────────────────────────────────────────────
 // New-format kensaDB records (box traceability): inputs (Lot_Details), spare lots, label bypass,
 // unlabelled NG and stop calls. Legacy records have none of these, so this renders nothing for them.
-function KensaTraceSection({ record }) {
+// Press records (DCP interactive, 小瀬 OZE and SCNA) also have Lot_Details, but one entry per MATERIAL LOT
+// ({ lotNumber, machine, shots, feedPitch, meters, pieces, … }); those get their own material lot table.
+function isBoxEntry(d) {
+  return !!d && typeof d === "object" && (d.boxId != null || d.srsId != null || d.qty != null || d.ngTotal != null
+    || Array.isArray(d.lots) || Array.isArray(d.lotDetails) || d.legacy === true);
+}
+function isMaterialLotEntry(d) {
+  return !!d && typeof d === "object" && !isBoxEntry(d) && d.lotNumber != null;
+}
+
+function KensaTraceSection({ record, processName }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const toArr = (v) => (Array.isArray(v) ? v : []);
   const kensaBoxes = toArr(record.Kensa_Box_IDs);
   const inputBoxes = toArr(record.Box_IDs);
-  const lotDetails = toArr(record.Lot_Details);
+  const allLotDetails = toArr(record.Lot_Details);
+  const lotDetails = allLotDetails.filter(isBoxEntry);
+  const materialLots = allLotDetails.filter(isMaterialLotEntry);
+  // On a press record Box_IDs are the boxes it printed; on kensa / SRS they are the boxes that went in
+  const isPress = processName !== "Kensa" && processName !== "SRS" && kensaBoxes.length === 0;
   const spareLots = toArr(record.Spare_Lots);
   const unlabelled = toArr(record.Kensa_Unlabelled_NG);
   const stop = record.StopCall && typeof record.StopCall === "object" ? record.StopCall : null;
@@ -432,9 +446,14 @@ function KensaTraceSection({ record }) {
   const hasStop = stop && (Number(stop.count) > 0 || stopRecords.length > 0);
   const bypass = record.Kensa_Label_Bypass;
 
-  const hasAny = kensaBoxes.length || inputBoxes.length || lotDetails.length || spareLots.length || unlabelled.length || hasStop || bypass || record.Submit_UID;
+  const hasAny = kensaBoxes.length || inputBoxes.length || lotDetails.length || materialLots.length || spareLots.length || unlabelled.length || hasStop || bypass || record.Submit_UID;
   if (!hasAny) return null;
 
+  const num = (v, digits) => {
+    const n = Number(v);
+    if (v == null || v === "" || !Number.isFinite(n)) return "—";
+    return digits != null ? n.toLocaleString(undefined, { maximumFractionDigits: digits }) : n.toLocaleString();
+  };
   const fmtDT = (iso) => {
     if (!iso) return "—";
     const d = new Date(iso);
@@ -458,18 +477,21 @@ function KensaTraceSection({ record }) {
       icon="inventory_2"
       label={isJa ? "ボックス・ロット トレーサビリティ" : "Boxes & Lot Traceability"}
       defaultOpen
-      badge={lotDetails.length > 0 ? <span className="px-1.5 py-0.5 rounded-full bg-surface-container text-[9px] font-semibold normal-case tracking-normal">{lotDetails.length}</span> : null}
+      badge={(lotDetails.length || materialLots.length) > 0 ? <span className="px-1.5 py-0.5 rounded-full bg-surface-container text-[9px] font-semibold normal-case tracking-normal">{lotDetails.length || materialLots.length}</span> : null}
     >
       <div className="pb-5 space-y-4">
-        {(kensaBoxes.length > 0 || inputBoxes.length > 0 || record.Submit_UID || bypass) && (
+        {(kensaBoxes.length > 0 || inputBoxes.length > 0 || record.Submit_UID || record.Run_ID || bypass) && (
           <div className="grid grid-cols-1 gap-3">
             {kensaBoxes.length > 0 && (
               <Block title={isJa ? "検査ボックスID" : "Kensa Box IDs"}>
                 <div className="flex flex-wrap gap-1.5">{kensaBoxes.map((b) => <Chip key={b}>{b}</Chip>)}</div>
               </Block>
             )}
+            {record.Run_ID && (
+              <Block title="Run ID"><span className="text-xs font-mono text-[var(--text-secondary)] break-all">{record.Run_ID}</span></Block>
+            )}
             {inputBoxes.length > 0 && (
-              <Block title={isJa ? "投入ボックスID" : "Input Box IDs"}>
+              <Block title={isPress ? (isJa ? "印刷ボックスID" : "Printed Box IDs") : (isJa ? "投入ボックスID" : "Input Box IDs")}>
                 <div className="flex flex-wrap gap-1.5">{inputBoxes.map((b) => <Chip key={b}>{b}</Chip>)}</div>
               </Block>
             )}
@@ -529,6 +551,54 @@ function KensaTraceSection({ record }) {
                     );
                   })}
                 </tbody>
+              </table>
+            </div>
+          </Block>
+        )}
+
+        {materialLots.length > 0 && (
+          <Block title={isJa ? "材料ロット" : "Material lots"}>
+            <div className="rounded-[8px] overflow-x-auto border border-[var(--border)]">
+              <table className="w-full">
+                <thead className="bg-[var(--surface-raised)] border-b border-[var(--border)]">
+                  <tr>
+                    <th className={th}>{isJa ? "ロット" : "Lot"}</th>
+                    <th className={th}>{isJa ? "設備" : "Machine"}</th>
+                    <th className={`${th} text-right`}>{isJa ? "ショット" : "Shots"}</th>
+                    <th className={`${th} text-right`}>{isJa ? "送りピッチ" : "Feed pitch"}</th>
+                    <th className={`${th} text-right`}>{isJa ? "メートル" : "Meters"}</th>
+                    <th className={`${th} text-right`}>{isJa ? "数量" : "Pieces"}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
+                  {materialLots.map((l, i) => (
+                    <tr key={`${l.lotNumber}-${l.machine || ""}-${i}`}>
+                      <td className={`${td} font-mono`}>
+                        {l.lotNumber || "—"}
+                        {l.materialSeiban ? <div className="text-[var(--text-muted)]">{l.materialSeiban}</div> : null}
+                      </td>
+                      <td className={`${td} font-mono`}>{l.machine || "—"}</td>
+                      <td className={`${td} text-right font-mono freya-tabular`}>
+                        {num(l.shots)}
+                        {l.countSource === "auto-confirmed" ? <div className="text-[10px] text-[var(--text-muted)]">{isJa ? "自動" : "auto"}</div> : null}
+                      </td>
+                      <td className={`${td} text-right font-mono freya-tabular`}>{l.feedPitch != null ? `${num(l.feedPitch)}` : "—"}</td>
+                      <td className={`${td} text-right font-mono freya-tabular`}>{l.meters != null ? `${num(l.meters, 2)} m` : "—"}</td>
+                      <td className={`${td} text-right font-mono freya-tabular`}>{num(l.pieces)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                {materialLots.length > 1 && (
+                  <tfoot className="border-t border-[var(--border)] bg-[var(--surface-raised)]">
+                    <tr>
+                      <td className={`${td} font-semibold`} colSpan={2}>{isJa ? "合計" : "Total"}</td>
+                      <td className={`${td} text-right font-mono freya-tabular font-semibold`}>{num(materialLots.reduce((a, l) => a + (Number(l.shots) || 0), 0))}</td>
+                      <td className={td} />
+                      <td className={`${td} text-right font-mono freya-tabular font-semibold`}>{`${num(record.Total_Meters ?? materialLots.reduce((a, l) => a + (Number(l.meters) || 0), 0), 2)} m`}</td>
+                      <td className={`${td} text-right font-mono freya-tabular font-semibold`}>{num(record.Total_Pieces ?? materialLots.reduce((a, l) => a + (Number(l.pieces) || 0), 0))}</td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </Block>
@@ -1090,7 +1160,7 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
         )}
 
         {/* New-format kensa: boxes, lots, spare, stop calls (renders nothing for legacy records) */}
-        <KensaTraceSection record={record} />
+        <KensaTraceSection record={record} processName={processName} />
 
         {/* Uploaded photos — collapsible */}
         {(() => {
