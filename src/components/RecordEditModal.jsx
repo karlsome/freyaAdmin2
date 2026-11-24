@@ -544,6 +544,19 @@ export default function RecordEditModal({
       );
     }
 
+    // Dynamic defect list: one count per defect; the list itself (ids, names) comes from 不良管理 and is not edited here
+    if (path === "Defects" && Array.isArray(value)) {
+      return (
+        <div className="grid grid-cols-2 gap-3">
+          {value.map((item, index) => (
+            <div key={`${path}.${item?.id ?? index}`}>
+              {renderPrimitiveField(`${path}.${index}.count`, (isJa ? item?.jp : item?.en) || item?.jp || item?.en || item?.id || `#${index + 1}`, item?.count ?? 0, { inputKind: "integer" })}
+            </div>
+          ))}
+        </div>
+      );
+    }
+
     if (Array.isArray(value)) {
       const isMaintenanceRecords = path === "Maintenance_Data.records";
       return (

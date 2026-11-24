@@ -952,6 +952,46 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
           )}
         </div>
 
+        {/* Dynamic defect list (不良管理): Defects: [{ id, jp, en, count }] — every defect of the list, NG ones first */}
+        {Array.isArray(record.Defects) && record.Defects.length > 0 && (() => {
+          const items = record.Defects
+            .map((d, i) => ({ key: d?.id ?? i, label: (isJa ? d?.jp : d?.en) || d?.jp || d?.en || d?.id || "?", sub: isJa ? d?.en : d?.jp, count: Number(d?.count) || 0, i }))
+            .sort((a, b) => (b.count > 0) - (a.count > 0) || a.i - b.i);
+          const sum = items.reduce((s, d) => s + d.count, 0);
+          return (
+            <div className="px-6 py-4 border-b border-[var(--border)]">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                  {isJa ? "不良内訳" : "Defects"}
+                </span>
+                <span className={`text-xs font-semibold freya-tabular ${sum > 0 ? "text-error" : "text-[var(--text-muted)]"}`}>
+                  {isJa ? `合計 ${sum.toLocaleString()}` : `Total ${sum.toLocaleString()}`}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {items.map((d) => (
+                  <div
+                    key={d.key}
+                    className={`rounded-[6px] border px-3 py-2 flex items-center justify-between gap-2 ${
+                      d.count > 0 ? "border-error/30 bg-error/10" : "border-[var(--border)] bg-[var(--surface)]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold truncate ${d.count > 0 ? "text-error" : "text-[var(--text-primary)]"}`} title={d.label}>{d.label}</p>
+                      {d.sub && d.sub !== d.label && (
+                        <p className="text-[10px] text-[var(--text-muted)] truncate" title={d.sub}>{d.sub}</p>
+                      )}
+                    </div>
+                    <span className={`text-base font-semibold freya-tabular ${d.count > 0 ? "text-error" : "text-[var(--text-muted)]"}`}>
+                      {d.count.toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* 肥田瀬 初回生産品 / 終物 / サンプル / 調整用 (非不良廃棄) section */}
         {isHidase && (record["非不良廃棄_詳細"] || record["非不良廃棄"] != null) && (
           <div className="px-6 py-4 border-b border-separator/40 bg-surface-container/20">
