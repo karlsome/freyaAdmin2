@@ -210,6 +210,20 @@ export function getApprovalFactoryTimeZone(record = {}) {
   return FACTORY_TIME_ZONES[factory] || "";
 }
 
+// Short label for a factory time zone, e.g. { city: "Indianapolis", abbr: "EST" } (EDT in summer)
+export function getApprovalTimeZoneLabel(timeZone, date = new Date()) {
+  if (!timeZone) return null;
+  const city = timeZone.split("/").pop().replace(/_/g, " ");
+  let abbr = "";
+  try {
+    abbr = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" })
+      .formatToParts(date).find((part) => part.type === "timeZoneName")?.value || "";
+  } catch {
+    abbr = "";
+  }
+  return { city, abbr };
+}
+
 // Date / time of `date` in a given IANA time zone ("" = the viewer's own clock)
 function getZonedDateParts(date, timeZone) {
   if (!timeZone) return getLocalDateParts(date);

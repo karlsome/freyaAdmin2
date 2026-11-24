@@ -47,6 +47,7 @@ import {
   canSoftDeleteApproval,
   createApprovalFilterRow,
   getApprovalDateTimeMismatch,
+  getApprovalTimeZoneLabel,
   getApprovalAdvancedFieldDefinitions,
   getApprovalDefectRate,
   getApprovalFactoryAccess,
@@ -945,6 +946,7 @@ export default function ApprovalsPage() {
         const mismatch = getApprovalDateTimeMismatch(row);
         // SCNA's save time is shown in its own clock (Indiana), the same clock its Date/Time were typed in
         const zoneNote = mismatch.timeZone ? (isJa ? ` (${row.工場 || ""} 現地時間)` : ` (${row.工場 || ""} local time)`) : "";
+        const zoneLabel = getApprovalTimeZoneLabel(mismatch.timeZone, row.Date ? new Date(`${row.Date}T12:00:00Z`) : new Date());
 
         return (
           <div>
@@ -972,6 +974,15 @@ export default function ApprovalsPage() {
                 </span>
               ) : null}
             </div>
+            {zoneLabel ? (
+              <div
+                className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-px text-[10px] font-semibold text-sky-700 dark:text-sky-300"
+                title={isJa ? `日時は${zoneLabel.city}現地時間 (${zoneLabel.abbr}) です` : `Date and time are ${zoneLabel.city} local time (${zoneLabel.abbr})`}
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: 12 }}>public</span>
+                {zoneLabel.city}{zoneLabel.abbr ? ` · ${zoneLabel.abbr}` : ""}
+              </div>
+            ) : null}
           </div>
         );
       },
