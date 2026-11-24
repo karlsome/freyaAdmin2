@@ -943,6 +943,8 @@ export default function ApprovalsPage() {
       disableCellWrapper: true,
       renderCell: (row) => {
         const mismatch = getApprovalDateTimeMismatch(row);
+        // SCNA's save time is shown in its own clock (Indiana), the same clock its Date/Time were typed in
+        const zoneNote = mismatch.timeZone ? (isJa ? ` (${row.工場 || ""} 現地時間)` : ` (${row.工場 || ""} local time)`) : "";
 
         return (
           <div>
@@ -952,7 +954,7 @@ export default function ApprovalsPage() {
                 <span
                   className="material-symbols-outlined text-error"
                   style={{ fontSize: 16 }}
-                  title={isJa ? `日付不一致。実際の提出日: ${mismatch.objectIdDate || "不明"}` : `Date mismatch. Actual submission date: ${mismatch.objectIdDate || "unknown"}`}
+                  title={isJa ? `日付不一致。実際の提出日: ${mismatch.objectIdDate || "不明"}${zoneNote}` : `Date mismatch. Actual submission date: ${mismatch.objectIdDate || "unknown"}${zoneNote}`}
                 >
                   warning
                 </span>
@@ -964,7 +966,7 @@ export default function ApprovalsPage() {
                 <span
                   className="material-symbols-outlined text-amber-600 dark:text-amber-300"
                   style={{ fontSize: 16 }}
-                  title={isJa ? `時間乖離。実際の提出時間: ${mismatch.objectIdTime || "不明"}` : `Time mismatch. Actual submission time: ${mismatch.objectIdTime || "unknown"}`}
+                  title={isJa ? `時間乖離。実際の提出時間: ${mismatch.objectIdTime || "不明"}${zoneNote}` : `Time mismatch. Actual submission time: ${mismatch.objectIdTime || "unknown"}${zoneNote}`}
                 >
                   schedule
                 </span>

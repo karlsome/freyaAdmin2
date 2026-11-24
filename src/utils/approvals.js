@@ -200,7 +200,38 @@ function getLocalDateParts(date) {
   };
 }
 
-function getObjectIdDateParts(objectId) {
+// Factories that type their own local time (not the viewer's): the save time is read in this time zone
+const FACTORY_TIME_ZONES = {
+  SCNA: "America/Indiana/Indianapolis",
+};
+
+export function getApprovalFactoryTimeZone(record = {}) {
+  const factory = asString(record?.工場 ?? record?.factory).trim().toUpperCase();
+  return FACTORY_TIME_ZONES[factory] || "";
+}
+
+// Date / time of `date` in a given IANA time zone ("" = the viewer's own clock)
+function getZonedDateParts(date, timeZone) {
+  if (!timeZone) return getLocalDateParts(date);
+  try {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(date).map((part) => [part.type, part.value]),
+    );
+    return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+  } catch {
+    return getLocalDateParts(date);
+  }
+}
+
+function getObjectIdDateParts(objectId, timeZone = "") {
   const normalized = asString(objectId).trim();
   if (!/^[a-f0-9]{24}$/i.test(normalized)) return null;
 
@@ -210,7 +241,7 @@ function getObjectIdDateParts(objectId) {
   const date = new Date(timestampSeconds * 1000);
   if (Number.isNaN(date.getTime())) return null;
 
-  return getLocalDateParts(date);
+  return getZonedDateParts(date, timeZone);
 }
 
 function compareValues(left, right) {
@@ -435,7 +466,8 @@ export function getApprovalRecordId(record = {}) {
 }
 
 export function getApprovalDateTimeMismatch(record = {}) {
-  const parsedObjectId = getObjectIdDateParts(getApprovalRecordId(record));
+  const timeZone = getApprovalFactoryTimeZone(record);
+  const parsedObjectId = getObjectIdDateParts(getApprovalRecordId(record), timeZone);
   const objectIdDate = parsedObjectId?.date || asString(record?._objectIdDate).trim();
   const objectIdTime = parsedObjectId?.time || asString(record?._objectIdTime).trim();
   const inputDate = asString(record?.Date).trim();
@@ -463,6 +495,7 @@ export function getApprovalDateTimeMismatch(record = {}) {
     diffMinutes,
     objectIdDate,
     objectIdTime,
+    timeZone,
     hasMismatch: dateMismatch || timeMismatch,
   };
 }
