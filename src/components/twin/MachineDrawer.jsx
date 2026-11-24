@@ -1,9 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchPlannerPlans } from "../../services/plannerApi";
 import { fetchLiveProductionMachines } from "../../services/digitalTwinApi";
 import { fetchRecordByKey } from "../../services/api";
 import RecordDetailModal from "../RecordDetailModal";
 import { STATUS_THEME, TIMELINE_THEME, effectiveStatus, formatAgo, formatNumber, statusLabel, timelineLabel } from "./twinTheme";
+
+// Stop call wait: calls are often under a minute, so show seconds
+function formatWait(sec, isJa) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  if (isJa) return m ? `${m}分${r ? `${r}秒` : ""}` : `${r}秒`;
+  return m ? `${m}m${r ? ` ${r}s` : ""}` : `${r}s`;
+}
 
 function InfoRow({ icon, label, value }) {
   return (
@@ -31,6 +40,7 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
   const [liveReadyFor, setLiveReadyFor] = useState(null); // machine id the live pieces were last loaded for
   const [recordModal, setRecordModal] = useState(null); // submitted pressDB record of a clicked run
   const [notice, setNotice] = useState("");
+  const stopSectionRef = useRef(null);
 
   async function openSubmittedRun(run) {
     setNotice("");
@@ -106,6 +116,15 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
       })()
     : rawSummary;
   const totalShiftMin = summary?.totalShiftMin || 660;
+
+  // Stop calls / CNC cancels today (newest first). A pair logs each call on both machines: merge and de-duplicate.
+  const stopEvents = (() => {
+    const byId = new Map();
+    [...(machine.stopEvents || []), ...(together ? partner.stopEvents || [] : [])].forEach((e) => { if (e?.id && !byId.has(e.id)) byId.set(e.id, e); });
+    return [...byId.values()].sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)));
+  })();
+  const stopTotalSec = stopEvents.reduce((sum, e) => sum + (Number(e.waitSeconds ?? e.durationSec) || 0), 0);
+  const scrollToStops = () => stopSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   // ── Today's goal progress (same rules as Factory Status → Production Status) ──
   const unitIds = [machine.id, together ? partner.id : null].filter(Boolean).map((id) => String(id).toUpperCase());
@@ -279,11 +298,19 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
                 <span className="twin-timeline-pill__dot" style={{ background: TIMELINE_THEME.break.color }} />
                 {isJa ? "休憩" : "Break"}: {summary?.breakMin ?? 0}{isJa ? "分" : "m"}
               </span>
-              {(summary?.stopCallMin || summary?.maintenanceMin) ? (
-                <span className="twin-timeline-pill twin-timeline-pill--alert">
+              {(summary?.stopCallMin || summary?.maintenanceMin || stopEvents.length) ? (
+                <button
+                  type="button"
+                  className="twin-timeline-pill twin-timeline-pill--alert twin-timeline-pill--button"
+                  onClick={scrollToStops}
+                  disabled={!stopEvents.length}
+                  title={stopEvents.length ? (isJa ? "呼出・停止の内訳を表示" : "Show stop call breakdown") : undefined}
+                >
                   <span className="twin-timeline-pill__dot" style={{ background: TIMELINE_THEME.stopCall.color }} />
-                  {isJa ? "停止" : "Stop"}: {(summary.stopCallMin || 0) + (summary.maintenanceMin || 0)}{isJa ? "分" : "m"}
-                </span>
+                  {isJa ? "停止" : "Stop"}: {(summary?.stopCallMin || 0) + (summary?.maintenanceMin || 0)}{isJa ? "分" : "m"}
+                  {stopEvents.length ? ` · ${stopEvents.length}${isJa ? "回" : "x"}` : ""}
+                  {stopEvents.length ? <span className="material-symbols-outlined">expand_more</span> : null}
+                </button>
               ) : null}
             </div>
           )}
@@ -412,6 +439,59 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
           )}
         </div>
       </section>
+
+      {/* ── Stop Call Breakdown: who called, which leader came, how long ── */}
+      {stopEvents.length > 0 && (
+        <section ref={stopSectionRef} className="twin-drawer__section" aria-label={isJa ? "呼出・停止の内訳" : "Stop Call Breakdown"}>
+          <div className="twin-drawer__section-header">
+            <span className="twin-drawer__section-title">
+              <span className="material-symbols-outlined">campaign</span>
+              {isJa ? "呼出・停止の内訳" : "Stop Call Breakdown"}
+            </span>
+            <span className="twin-drawer__badge twin-drawer__badge--alert">
+              {stopEvents.length}{isJa ? "回" : "x"} · {formatWait(stopTotalSec, isJa)}
+            </span>
+          </div>
+          <div className="twin-stops-list">
+            {stopEvents.map((e) => {
+              const isCnc = e.type === "cncCancel";
+              const color = isCnc ? "#ec4899" : "#ef4444";
+              const wait = e.open ? e.durationSec : (e.waitSeconds ?? e.durationSec);
+              const resolvedBy = e.resolution === "canceled"
+                ? (isJa ? "取消（猶予時間内）" : "Canceled (grace period)")
+                : e.leaderName
+                  ? `${e.leaderName}${e.leaderRole ? `（${e.leaderRole}）` : ""}${e.resolution === "gatekeeper" ? (isJa ? " · ゲートキーパー" : " · gatekeeper") : ""}`
+                  : e.open ? (isJa ? "対応待ち" : "Waiting") : (isJa ? "自動解除" : "Auto unlock");
+              return (
+                <div key={e.id} className={`twin-stop-card${e.open ? " twin-stop-card--open" : ""}`} style={{ "--stop": color }}>
+                  <div className="twin-stop-card__top">
+                    <span className="twin-stop-card__type">
+                      <span className="material-symbols-outlined">{isCnc ? "dangerous" : "campaign"}</span>
+                      {isCnc ? (isJa ? "CNC中断" : "CNC cancel") : (isJa ? "停止呼出" : "Stop call")}
+                    </span>
+                    {e.unit && together ? <span className="twin-run-card__order">{e.unit}</span> : null}
+                    {e.sebanggo ? <span className="twin-stop-card__sebanggo">{e.sebanggo}</span> : null}
+                    <span className="twin-stop-card__time">
+                      {e.start}〜{e.open ? (isJa ? "対応中" : "now") : e.end}
+                      <b>{formatWait(wait, isJa)}</b>
+                    </span>
+                  </div>
+                  <div className="twin-stop-card__people">
+                    <span title={isJa ? "呼出者" : "Called by"}>
+                      <span className="material-symbols-outlined">person</span>
+                      <em>{isJa ? "呼出" : "Called"}</em>{e.caller || "—"}
+                    </span>
+                    <span title={isJa ? "対応者" : "Resolved by"}>
+                      <span className="material-symbols-outlined">{e.leaderName ? "verified_user" : e.open ? "hourglass_top" : "lock_open"}</span>
+                      <em>{isJa ? "対応" : "Resolved"}</em>{resolvedBy}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Info Rows */}
       <div className="twin-drawer__rows">

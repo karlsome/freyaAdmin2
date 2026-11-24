@@ -2353,3 +2353,94 @@ html:not(.dark) .twin-edit-toast {
 .twin-run-card__spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; opacity: .7; animation: twin-run-spin .8s linear infinite; }
 @keyframes twin-run-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .twin-run-card__spinner { animation-duration: 2.4s; } }
+
+/* ── Stop Call Breakdown (machine drawer) ── */
+.twin-timeline-pill--button {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.twin-timeline-pill--button:hover:not(:disabled) { background: rgba(239, 68, 68, 0.24); }
+.twin-timeline-pill--button:disabled { cursor: default; }
+.twin-timeline-pill--button .material-symbols-outlined { font-size: 12px; margin-left: -1px; }
+.twin-drawer__badge--alert {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+}
+.twin-stops-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.twin-stop-card {
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  border-left: 3px solid var(--stop, #ef4444);
+  background: color-mix(in srgb, var(--surface, #0f172a) 60%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.twin-stop-card--open {
+  border-color: var(--stop, #ef4444);
+  background: color-mix(in srgb, var(--stop, #ef4444) 9%, transparent);
+}
+.twin-stop-card__top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.twin-stop-card__type {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--stop, #ef4444);
+  white-space: nowrap;
+}
+.twin-stop-card__type .material-symbols-outlined { font-size: 13px; }
+.twin-stop-card__sebanggo {
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fff;
+  background: var(--freya-blue, #2563eb);
+}
+.twin-stop-card__time {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted, #94a3b8);
+  white-space: nowrap;
+}
+.twin-stop-card__time b { color: var(--text-primary, #f8fafc); font-weight: 800; }
+.twin-stop-card__people {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-primary, #f8fafc);
+}
+.twin-stop-card__people > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.twin-stop-card__people .material-symbols-outlined { font-size: 12px; color: var(--text-muted, #94a3b8); }
+.twin-stop-card__people em {
+  min-width: 28px;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-muted, #94a3b8);
+}
