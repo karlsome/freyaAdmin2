@@ -440,13 +440,17 @@ function KensaTraceSection({ record, processName }) {
   // On a press record Box_IDs are the boxes it printed; on kensa / SRS they are the boxes that went in
   const isPress = processName !== "Kensa" && processName !== "SRS" && kensaBoxes.length === 0;
   const spareLots = toArr(record.Spare_Lots);
+  // OZE press: every label print (also prints without an ID while the server was down), partial boxes flagged
+  const printedBoxes = toArr(record.Printed_Boxes);
+  const leftover = record.Leftover_Spare && typeof record.Leftover_Spare === "object" ? record.Leftover_Spare : null;
+  const mismatch = record.Box_Mismatch && typeof record.Box_Mismatch === "object" ? record.Box_Mismatch : null;
   const unlabelled = toArr(record.Kensa_Unlabelled_NG);
   const stop = record.StopCall && typeof record.StopCall === "object" ? record.StopCall : null;
   const stopRecords = stop ? toArr(stop.records) : [];
   const hasStop = stop && (Number(stop.count) > 0 || stopRecords.length > 0);
   const bypass = record.Kensa_Label_Bypass;
 
-  const hasAny = kensaBoxes.length || inputBoxes.length || lotDetails.length || materialLots.length || spareLots.length || unlabelled.length || hasStop || bypass || record.Submit_UID;
+  const hasAny = printedBoxes.length || leftover || mismatch || kensaBoxes.length || inputBoxes.length || lotDetails.length || materialLots.length || spareLots.length || unlabelled.length || hasStop || bypass || record.Submit_UID;
   if (!hasAny) return null;
 
   const num = (v, digits) => {
@@ -490,7 +494,7 @@ function KensaTraceSection({ record, processName }) {
             {record.Run_ID && (
               <Block title="Run ID"><span className="text-xs font-mono text-[var(--text-secondary)] break-all">{record.Run_ID}</span></Block>
             )}
-            {inputBoxes.length > 0 && (
+            {inputBoxes.length > 0 && !(isPress && printedBoxes.length > 0) && (
               <Block title={isPress ? (isJa ? "印刷ボックスID" : "Printed Box IDs") : (isJa ? "投入ボックスID" : "Input Box IDs")}>
                 <div className="flex flex-wrap gap-1.5">{inputBoxes.map((b) => <Chip key={b}>{b}</Chip>)}</div>
               </Block>
@@ -502,6 +506,57 @@ function KensaTraceSection({ record, processName }) {
             )}
             {record.Submit_UID && (
               <Block title="Submit UID"><span className="text-xs font-mono text-[var(--text-secondary)] break-all">{record.Submit_UID}</span></Block>
+            )}
+          </div>
+        )}
+
+        {isPress && printedBoxes.length > 0 && (
+          <Block title={`${isJa ? "印刷ボックス" : "Printed boxes"} (${printedBoxes.length}) — ${record.Boxed_Pieces != null ? num(record.Boxed_Pieces) : "—"} pcs`}>
+            <div className="rounded-[8px] overflow-x-auto border border-[var(--border)]">
+              <table className="w-full">
+                <thead className="bg-[var(--surface-raised)] border-b border-[var(--border)]">
+                  <tr>
+                    <th className={th}>{isJa ? "ボックスID" : "Box ID"}</th>
+                    <th className={`${th} text-right`}>{isJa ? "数量" : "Qty"}</th>
+                    <th className={th}>{isJa ? "備考" : "Notes"}</th>
+                    <th className={th}>{isJa ? "印刷日時" : "Printed"}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
+                  {printedBoxes.map((b, i) => (
+                    <tr key={`${b.boxId || "noid"}-${i}`}>
+                      <td className={`${td} font-mono`}>{b.boxId || <span className="text-[var(--text-muted)]">{isJa ? "(IDなし・サーバー未接続)" : "(no ID — server offline)"}</span>}</td>
+                      <td className={`${td} text-right font-mono freya-tabular`}>{num(b.qty)}</td>
+                      <td className={td}>
+                        <div className="flex flex-wrap gap-1">
+                          {b.partial ? <Chip danger>{isJa ? "部分箱" : "Partial"}</Chip> : null}
+                          {Number(b.sparePieces) > 0 ? <Chip>{isJa ? "スペア" : "Spare"} {b.sparePieces}</Chip> : null}
+                          {Number(b.reprints) > 0 ? <Chip>{isJa ? "再印刷" : "Reprinted"} ×{b.reprints}</Chip> : null}
+                          {!b.partial && !(Number(b.sparePieces) > 0) && !(Number(b.reprints) > 0) ? "—" : null}
+                        </div>
+                      </td>
+                      <td className={`${td} font-mono`}>{fmtDT(b.at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Block>
+        )}
+
+        {(leftover || mismatch) && (
+          <div className="space-y-1.5">
+            {leftover && (
+              <div className="text-xs text-[var(--text-primary)]">
+                <Chip>{isJa ? "在庫として保管" : "Kept as spare (在庫)"}</Chip>{" "}
+                {num(leftover.pieces)} pcs{toArr(leftover.lots).length ? ` — ${toArr(leftover.lots).map((l) => l?.lotNumber).filter(Boolean).join(", ")}` : ""}
+              </div>
+            )}
+            {mismatch && (
+              <div className="text-xs text-[var(--semantic-error)]">
+                <Chip danger>{isJa ? "ラベル過多" : "More labels than pieces"}</Chip>{" "}
+                {isJa ? `ラベル ${num(mismatch.labelled)} 個 / 良品 ${num(mismatch.good)} 個 (作業者が確認後に送信)` : `labelled ${num(mismatch.labelled)} / good ${num(mismatch.good)} (submitted anyway by the worker)`}
+              </div>
             )}
           </div>
         )}
@@ -624,7 +679,7 @@ function KensaTraceSection({ record, processName }) {
                       <td className={`${td} text-right font-mono freya-tabular`}>{l.pieces ?? "—"}</td>
                       <td className={`${td} font-mono`}>{fmtDT(l.at)}</td>
                       <td className={td}>{l.worker || "—"}</td>
-                      <td className={`${td} font-mono`}>{l.consumedByBoxUid || "—"}</td>
+                      <td className={`${td} font-mono`}>{l.boxId || l.consumedByBoxUid || (l.used === false ? (isJa ? "未使用" : "not used") : "—")}</td>
                     </tr>
                   ))}
                 </tbody>
