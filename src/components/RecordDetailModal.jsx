@@ -777,10 +777,7 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
     [isJa ? "開始時刻" : "Start Time",   record.Time_start],
     [isJa ? "終了時刻" : "End Time",     record.Time_end],
     [isJa ? "稼働時間" : "Work Hours",   hrs != null ? (isJa ? `${hrs.toFixed(2)} 時間` : `${hrs.toFixed(2)} hrs`) : (record.Total_Work_Hours != null ? (isJa ? `${Number(record.Total_Work_Hours).toFixed(2)} 時間` : `${Number(record.Total_Work_Hours).toFixed(2)} hrs`) : null)],
-    [isJa ? "数量" : "Quantity (Qty)",   record.Process_Quantity],
     ...(isHidase ? [
-      [isJa ? "良品数 (合計)" : "Good Qty (Total)", record.Total],
-      [isJa ? "非不良廃棄" : "Non-defect Disposal", record["非不良廃棄"]],
       [isJa ? "疵引処理数" : "Scratch Rework Qty", record["疵引処理数"]],
     ] : []),
     [isJa ? "サイクルタイム" : "Cycle Time", record.Cycle_Time ? (isJa ? `${record.Cycle_Time}秒` : `${record.Cycle_Time}s`) : null],
@@ -797,13 +794,20 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
     [isJa ? "予備 (Spare)" : "Spare",     record.Spare],
     [isJa ? "スペアからの部分数" : "Partial From Spare", record["スペアからの部分数"]],
     ...(processName === "Kensa" ? [
-      [isJa ? "良品数 (合計)" : "Good Qty (Total)", record.Total],
       [isJa ? "残数量" : "Remaining Qty", record.Remaining_Quantity],
       [isJa ? "タブレット" : "Tablet", record.Tablet_Home],
     ] : []),
     [isJa ? "コメント" : "Comment",      record.Comment],
     [isJa ? "製造ロット" : "Production Lot", record["製造ロット"]],
   ].filter(([, v]) => v != null && v !== "");
+
+  // Quantity breakdown, one row each so it reads as a sum: 処理数 − 不良 (− 非不良廃棄 at 肥田瀬) = 合計
+  const qtyRows = [
+    { key: "pq", sign: "", label: isJa ? "処理数" : "Process Quantity", value: record.Process_Quantity },
+    { key: "ng", sign: "−", label: isJa ? "不良数 (合計)" : "Total Defects", value: record.SRS_Total_NG ?? record.Total_NG, ng: true },
+    ...(isHidase ? [{ key: "disp", sign: "−", label: isJa ? "非不良廃棄" : "Non-defect Disposal", value: record["非不良廃棄"] }] : []),
+    { key: "total", sign: "=", label: isJa ? "合計 (良品数)" : "Total (Good)", value: record.Total, total: true },
+  ].filter((r) => r.value != null && r.value !== "");
 
   const processAccent = PROCESS_ACCENT[processName];
 
@@ -923,6 +927,28 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
               </div>
             );
           })}
+          {qtyRows.length > 0 && (
+            <div className="col-span-2 rounded-[6px] border border-[var(--border)] overflow-hidden">
+              {qtyRows.map((r) => {
+                const n = Number(r.value);
+                const red = r.ng && n > 0;
+                return (
+                  <div
+                    key={r.key}
+                    className={`flex items-center justify-between gap-3 px-3 py-2 ${r.total ? "bg-[var(--surface)] border-t border-[var(--border)]" : ""}`}
+                  >
+                    <span className={`flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.04em] ${red ? "text-error" : "text-[var(--text-muted)]"}`}>
+                      <span className="w-3 text-center text-sm">{r.sign}</span>
+                      {r.label}
+                    </span>
+                    <span className={`freya-tabular ${r.total ? "text-base font-semibold text-[var(--text-primary)]" : red ? "text-sm font-semibold text-error" : "text-sm font-medium text-[var(--text-primary)]"}`}>
+                      {Number.isFinite(n) ? n.toLocaleString() : String(r.value)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {materialLots.length > 0 ? (
             <div className="flex flex-col gap-1.5 col-span-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
