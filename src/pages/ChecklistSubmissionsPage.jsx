@@ -280,6 +280,8 @@ function getScheduleEntries(machine, date, forms, recordsByFormId, options = {})
         primary: null,
         submissions: [],
         submittedCount: 0,
+        bypassedCount: 0,
+        allBypassed: false,
         title: `${SCHEDULE_META[schedule].label}: no checklist assigned`,
       };
     }
@@ -349,6 +351,7 @@ function getScheduleEntries(machine, date, forms, recordsByFormId, options = {})
 
     let state = fallbackState;
     let title = fallbackTitle;
+    const bypassedCount = submissions.filter((entry) => isBypassedRecord(entry.record)).length;
 
     if (focusRecordMode) {
       if (submittedCount > 0) {
@@ -378,9 +381,17 @@ function getScheduleEntries(machine, date, forms, recordsByFormId, options = {})
       primary: submissions[0] ?? null,
       submissions,
       submittedCount,
-      title,
+      bypassedCount,
+      allBypassed: submittedCount > 0 && bypassedCount === submittedCount,
+      title: bypassedCount > 0 ? `${title} • ${bypassedCount} bypassed by leader (checklist skipped)` : title,
     };
   });
+}
+
+// A cell whose records are all leader bypasses (and nothing else is open) shows purple instead of green
+function getEntrySlotStyleKey(entry) {
+  if (entry.state === "complete" && entry.allBypassed && !entry.hasNG) return "bypassed";
+  return entry.state;
 }
 
 function getEntryCountLabel(entry) {
@@ -430,6 +441,14 @@ function isSubmissionDefectFixed(sub, ticketsByRecordId) {
   return relevant.length > 0 && relevant.every(isTicketFixed);
 }
 
+// Leader Super Bypass on the tablet: the server saves a record with skipped: true (skippedBy, skipReason, no answers)
+function isBypassedRecord(record) {
+  return Boolean(record?.skipped);
+}
+
+// Today status priority: Defect (1) -> Bypassed (1.5) -> Optional (2) -> Pending (3) -> OK (4)
+const TODAY_PRIORITY_BYPASSED = 1.5;
+
 function getMachineTodayStatusPriority(machine, today, visibleTemplates, recordsByFormId, equipmentMap, ticketsByRecordId = null) {
   const entries = getScheduleEntries(machine, today, visibleTemplates, recordsByFormId, { equipmentMap });
   const submissions = entries.flatMap((e) => e.submissions || []);
@@ -452,6 +471,7 @@ function getMachineTodayStatusPriority(machine, today, visibleTemplates, records
   }
 
   if (hasNG) return 1; // Defect (Highest priority, shown first)
+  if (submissions.some((sub) => isBypassedRecord(sub.record))) return TODAY_PRIORITY_BYPASSED; // Skipped by a leader
   if (hasOptional) return 2; // Optional note
   return 4; // Completed (OK)
 }
@@ -702,12 +722,15 @@ function ScheduleStackCell({ entries, onSelect, compact = false }) {
           const countLabel = getEntryCountLabel(entry);
           const content = (
             <div
-              className={`relative inline-flex items-center justify-center rounded px-1 py-0.5 text-[8px] font-bold ${SLOT_STYLES[entry.state]}`}
+              className={`relative inline-flex items-center justify-center rounded px-1 py-0.5 text-[8px] font-bold ${SLOT_STYLES[getEntrySlotStyleKey(entry)]}`}
               title={entry.title}
             >
               <span>{SCHEDULE_META[entry.schedule].short}{countLabel ? ` ${countLabel}` : ""}</span>
               {entry.hasNG && (
                 <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-error ring-1 ring-surface" />
+              )}
+              {entry.bypassedCount > 0 && !entry.allBypassed && (
+                <span className="absolute -left-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-violet-500 ring-1 ring-surface" />
               )}
             </div>
           );
@@ -741,13 +764,16 @@ function ScheduleStackCell({ entries, onSelect, compact = false }) {
         const countLabel = getEntryCountLabel(entry);
         const content = (
           <div
-            className={`relative flex min-h-[1.45rem] items-center justify-between rounded-md border px-1.5 py-1 ${SLOT_STYLES[entry.state]}`}
+            className={`relative flex min-h-[1.45rem] items-center justify-between rounded-md border px-1.5 py-1 ${SLOT_STYLES[getEntrySlotStyleKey(entry)]}`}
             title={entry.title}
           >
-            <span className="text-[9px] font-semibold tracking-[0.18em]">{SCHEDULE_META[entry.schedule].short}</span>
+            <span className="text-[9px] font-semibold tracking-[0.18em]">{entry.allBypassed && entry.state === "complete" ? "BP" : SCHEDULE_META[entry.schedule].short}</span>
             <span className="text-[9px] font-semibold">{countLabel}</span>
             {entry.hasNG && (
               <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-error ring-1 ring-surface" />
+            )}
+            {entry.bypassedCount > 0 && !entry.allBypassed && (
+              <span className="absolute left-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-violet-500 ring-1 ring-surface" />
             )}
           </div>
         );
@@ -868,14 +894,14 @@ function SubmissionPickerModal({ dateLabel, factory, machineName, onClose, onSel
                           </span>
                         )}
                         {submission.record?.skipped && (
-                          <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-amber-700">
-                            {isJa ? "スキップ" : "Skipped"}
+                          <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-violet-700 dark:text-violet-300">
+                            {isJa ? "バイパス" : "Bypassed"}
                           </span>
                         )}
                       </div>
                       {submission.record?.skipped && (
-                        <p className="mt-2 text-xs text-amber-700">
-                          {isJa ? "リーダーによりスキップ" : "Skipped by"}: {submission.record.skippedBy || (isJa ? "リーダー" : "leader")}{submission.record.skipReason ? ` — ${isJa ? "理由" : "Reason"}: ${submission.record.skipReason}` : ""}
+                        <p className="mt-2 text-xs text-violet-700 dark:text-violet-300">
+                          {isJa ? "リーダーによりバイパス" : "Bypassed by"}: {submission.record.skippedBy || (isJa ? "リーダー" : "leader")}{submission.record.skipReason ? ` — ${isJa ? "理由" : "Reason"}: ${submission.record.skipReason}` : ""}
                         </p>
                       )}
                       <div className="mt-3 flex flex-wrap gap-3 text-xs text-outline">
@@ -949,6 +975,13 @@ function TodayMachineCard({ machine, templates, recordsByFormId, equipmentMap, t
   }, [allSubmissions, ticketsByRecordId]);
   const showNG = hasNG && !defectsFixed;
 
+  // Leader Super Bypass records (skipped checklists)
+  const bypassSubmissions = useMemo(() => allSubmissions.filter((sub) => isBypassedRecord(sub.record)), [allSubmissions]);
+  const hasBypass = bypassSubmissions.length > 0;
+  const showBypass = hasBypass && !showNG;
+  const bypassLeaders = [...new Set(bypassSubmissions.map((sub) => String(sub.record?.skippedBy || "").trim()).filter(Boolean))];
+  const bypassReasons = [...new Set(bypassSubmissions.map((sub) => String(sub.record?.skipReason || "").trim()).filter(Boolean))];
+
   const isDefectAnswerFixed = (defect) => {
     if (defectsFixed) return true;
     const tickets = ticketsByRecordId?.get(defect._recordId) || [];
@@ -980,8 +1013,11 @@ function TodayMachineCard({ machine, templates, recordsByFormId, equipmentMap, t
     if (hasNG) {
       return allSubmissions.find((sub) => sub.record?.hasNG) || allSubmissions[0];
     }
+    if (showBypass) {
+      return allSubmissions.find((sub) => isBypassedRecord(sub.record)) || allSubmissions[0];
+    }
     return allSubmissions[0] || null;
-  }, [allSubmissions, hasNG]);
+  }, [allSubmissions, hasNG, showBypass]);
 
   // Extract NG reason if any
   const ngReason = useMemo(() => {
@@ -1001,7 +1037,9 @@ function TodayMachineCard({ machine, templates, recordsByFormId, equipmentMap, t
     return "";
   }, [optionalAnswers]);
 
-  const inspectorName = primarySubmission?.record?.completedBy || "";
+  const inspectorName = showBypass
+    ? (bypassLeaders.join(", ") ? `${isJa ? "リーダー" : "Leader"}: ${bypassLeaders.join(", ")}` : "")
+    : (primarySubmission?.record?.completedBy || "");
   const submissionTime = primarySubmission?.record?.completedAt
     ? new Date(primarySubmission.record.completedAt).toLocaleTimeString(isJa ? "ja-JP" : "en-US", { hour: "2-digit", minute: "2-digit" })
     : "";
@@ -1045,6 +1083,8 @@ function TodayMachineCard({ machine, templates, recordsByFormId, equipmentMap, t
       } ${
         showNG
           ? "border-rose-500/40 bg-rose-500/5 hover:border-rose-500/60 hover:bg-rose-500/10 shadow-sm"
+          : showBypass
+            ? "border-violet-500/40 bg-violet-500/5 hover:border-violet-500/60 hover:bg-violet-500/10 shadow-sm"
           : hasSubmissions
             ? "border-emerald-500/30 bg-emerald-500/5 hover:border-emerald-500/50 hover:bg-emerald-500/10 shadow-sm"
             : "border-outline-variant/25 bg-surface/70 hover:border-outline-variant/40 shadow-xs"
@@ -1063,6 +1103,11 @@ function TodayMachineCard({ machine, templates, recordsByFormId, equipmentMap, t
             <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-3 py-1 text-xs font-bold text-rose-700 dark:text-rose-300">
               <span className="material-symbols-outlined" style={{ fontSize: 14 }}>warning</span>
               {isJa ? "NG指摘あり (要対応)" : "Defect Reported"}
+            </span>
+          ) : showBypass ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/40 bg-violet-500/15 px-3 py-1 text-xs font-bold text-violet-700 dark:text-violet-300">
+              <span className="material-symbols-outlined" style={{ fontSize: 14 }}>bolt</span>
+              {isJa ? "バイパス (点検スキップ)" : "Bypassed (skipped)"}
             </span>
           ) : defectsFixed ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
@@ -1086,7 +1131,7 @@ function TodayMachineCard({ machine, templates, recordsByFormId, equipmentMap, t
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl ${
-              showNG ? "bg-rose-500/15 text-rose-600 dark:text-rose-400" : hasSubmissions ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-primary/10 text-primary"
+              showNG ? "bg-rose-500/15 text-rose-600 dark:text-rose-400" : showBypass ? "bg-violet-500/15 text-violet-600 dark:text-violet-400" : hasSubmissions ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-primary/10 text-primary"
             }`}>
               <span className="material-symbols-outlined" style={{ fontSize: 20 }}>precision_manufacturing</span>
             </div>
@@ -1237,11 +1282,30 @@ function TodayMachineCard({ machine, templates, recordsByFormId, equipmentMap, t
                     </p>
                   )}
                 </div>
-              ) : (
+              ) : showBypass ? null : (
                 <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                   <span className="material-symbols-outlined" style={{ fontSize: 15 }}>task_alt</span>
                   {isJa ? `全 ${checkCount} 項目 正常確認済` : `All ${checkCount} checks verified normal`}
                 </p>
+              )}
+
+              {/* Leader bypass callout (also shown under an NG, since a bypass can override an open NG) */}
+              {hasBypass && (
+                <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-2.5 text-xs text-violet-800 dark:text-violet-300 space-y-1">
+                  <p className="font-bold flex items-center gap-1">
+                    <span className="material-symbols-outlined" style={{ fontSize: 14 }}>bolt</span>
+                    {isJa ? "リーダーによりバイパス (点検未実施)" : "Bypassed by leader (checklist not done)"}
+                    {bypassLeaders.length > 0 && <span className="font-semibold">— {bypassLeaders.join(", ")}</span>}
+                  </p>
+                  {bypassReasons.length > 0 && (
+                    <p className="pl-5">{isJa ? "理由" : "Reason"}: {bypassReasons.join(" / ")}</p>
+                  )}
+                  {bypassSubmissions.length < allSubmissions.length && (
+                    <p className="pl-5 text-[11px]">
+                      {isJa ? `${allSubmissions.length}件中 ${bypassSubmissions.length}件がバイパス` : `${bypassSubmissions.length} of ${allSubmissions.length} checklists bypassed`}
+                    </p>
+                  )}
+                </div>
               )}
 
               {/* Optional handover note callout if present */}
@@ -1759,10 +1823,10 @@ function RecordDetailModal({ defaultTab = "submission", form, initialTicketFocus
                 <span className="font-semibold text-on-surface">{record?.completedBy ?? "—"}</span>
               </div>
               {record?.skipped && (
-                <div className="flex w-full items-start gap-2 rounded-xl bg-amber-500/10 px-3 py-2 text-sm text-amber-700">
+                <div className="flex w-full items-start gap-2 rounded-xl bg-violet-500/10 px-3 py-2 text-sm text-violet-700 dark:text-violet-300">
                   <span className="material-symbols-outlined" style={{ fontSize: 18 }}>bolt</span>
                   <span>
-                    <span className="font-semibold">{isJa ? "リーダーによりスキップ" : "Skipped by leader"}: {record.skippedBy || "—"}</span>
+                    <span className="font-semibold">{isJa ? "リーダーによりバイパス (点検スキップ)" : "Bypassed by leader (checklist skipped)"}: {record.skippedBy || "—"}</span>
                     {record.skipReason ? <span className="block">{isJa ? "理由" : "Reason"}: {record.skipReason}</span> : null}
                   </span>
                 </div>
@@ -2354,6 +2418,7 @@ const TIMELINE_CELL_WIDTH = 64;
 
 const SLOT_STYLES = {
   complete: "border-emerald-500/20 bg-emerald-500/12 text-emerald-600",
+  bypassed: "border-violet-500/30 bg-violet-500/15 text-violet-700",
   partial: "border-primary/25 bg-primary/10 text-primary",
   due: "border-amber-500/20 bg-amber-500/12 text-amber-700",
   missed: "border-error/20 bg-error/10 text-error",
@@ -3001,7 +3066,7 @@ export default function ChecklistSubmissionsPage() {
         const priorityA = getMachineTodayStatusPriority(a, today, visibleTemplates, recordsByFormId, equipmentMap, todayTicketsByRecordId);
         const priorityB = getMachineTodayStatusPriority(b, today, visibleTemplates, recordsByFormId, equipmentMap, todayTicketsByRecordId);
         if (priorityA !== priorityB) {
-          return priorityA - priorityB; // Defect (1) -> Optional (2) -> Pending (3) -> OK (4)
+          return priorityA - priorityB; // Defect (1) -> Bypassed (1.5) -> Optional (2) -> Pending (3) -> OK (4)
         }
         return (a.name || "").localeCompare(b.name || "", undefined, { numeric: true });
       });
@@ -3009,6 +3074,7 @@ export default function ChecklistSubmissionsPage() {
       const stats = {
         total: sortedMachines.length,
         defectCount: sortedMachines.filter((m) => getMachineTodayStatusPriority(m, today, visibleTemplates, recordsByFormId, equipmentMap, todayTicketsByRecordId) === 1).length,
+        bypassedCount: sortedMachines.filter((m) => getMachineTodayStatusPriority(m, today, visibleTemplates, recordsByFormId, equipmentMap, todayTicketsByRecordId) === TODAY_PRIORITY_BYPASSED).length,
         optionalCount: sortedMachines.filter((m) => getMachineTodayStatusPriority(m, today, visibleTemplates, recordsByFormId, equipmentMap, todayTicketsByRecordId) === 2).length,
         pendingCount: sortedMachines.filter((m) => getMachineTodayStatusPriority(m, today, visibleTemplates, recordsByFormId, equipmentMap, todayTicketsByRecordId) === 3).length,
         completedCount: sortedMachines.filter((m) => getMachineTodayStatusPriority(m, today, visibleTemplates, recordsByFormId, equipmentMap, todayTicketsByRecordId) === 4).length,
@@ -3360,9 +3426,22 @@ export default function ChecklistSubmissionsPage() {
                   <span>{isJa ? `点検完了: ${todayOverview?.summary?.completedCount ?? (filteredMachines.filter(m => {
                     const entries = getScheduleEntries(m, today, visibleTemplates, recordsByFormId, { equipmentMap });
                     const subs = entries.flatMap(e => e.submissions || []);
-                    return subs.length > 0 && !subs.some(s => s.record?.hasNG);
+                    return subs.length > 0 && !subs.some(s => s.record?.hasNG) && !subs.some(s => isBypassedRecord(s.record));
                   }).length)}台` : `Completed: ${todayOverview?.summary?.completedCount ?? 0}`}</span>
                 </div>
+                {(() => {
+                  const bypassedTotal = todayOverview?.summary?.bypassedCount ?? filteredMachines.filter(m => {
+                    const subs = getScheduleEntries(m, today, visibleTemplates, recordsByFormId, { equipmentMap }).flatMap(e => e.submissions || []);
+                    return !subs.some(s => s.record?.hasNG) && subs.some(s => isBypassedRecord(s.record));
+                  }).length;
+                  if (!bypassedTotal) return null;
+                  return (
+                    <div className="inline-flex items-center gap-1.5 rounded-[6px] border border-violet-500/30 bg-violet-500/10 px-2.5 py-1 font-semibold text-violet-700 dark:text-violet-300">
+                      <span className="material-symbols-outlined" style={{ fontSize: 15 }}>bolt</span>
+                      <span>{isJa ? `バイパス: ${bypassedTotal}台` : `Bypassed: ${bypassedTotal}`}</span>
+                    </div>
+                  );
+                })()}
                 <div className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-2.5 py-1 font-semibold text-[var(--status-danger)]">
                   <span className="material-symbols-outlined" style={{ fontSize: 15 }}>warning</span>
                   <span>{isJa ? `NG・要対応: ${todayOverview?.summary?.defectCount ?? (filteredMachines.filter(m => {
@@ -3417,6 +3496,12 @@ export default function ChecklistSubmissionsPage() {
                           <span className="inline-flex items-center gap-1 rounded-lg bg-rose-500/15 border border-rose-500/30 px-2.5 py-1 text-rose-700 dark:text-rose-300 font-bold">
                             <span className="material-symbols-outlined" style={{ fontSize: 13 }}>warning</span>
                             <span>{isJa ? `異常・NG: ${group.stats.defectCount}台` : `${group.stats.defectCount} Defect${group.stats.defectCount > 1 ? "s" : ""}`}</span>
+                          </span>
+                        )}
+                        {group.stats.bypassedCount > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-violet-500/15 border border-violet-500/30 px-2.5 py-1 text-violet-700 dark:text-violet-300 font-bold">
+                            <span className="material-symbols-outlined" style={{ fontSize: 13 }}>bolt</span>
+                            <span>{isJa ? `バイパス: ${group.stats.bypassedCount}台` : `${group.stats.bypassedCount} Bypassed`}</span>
                           </span>
                         )}
                         {group.stats.optionalCount > 0 && (
