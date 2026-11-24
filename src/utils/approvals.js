@@ -720,9 +720,16 @@ export function getApprovalCounters(record = {}, tabKey) {
   }
 
   const fields = tabKey === "SRSDB" ? SRS_COUNTER_FIELDS : PRESS_COUNTER_FIELDS;
-  return fields
+  const legacy = fields
     .map((label) => ({ label, value: normalizeNumber(record?.[label]) }))
     .filter((entry) => entry.value > 0);
+  // New records (dynamic 不良管理 list): Defects: [{ id, jp, en, count }] instead of the fixed fields
+  const dynamic = Array.isArray(record?.Defects)
+    ? record.Defects
+      .map((item) => ({ label: item?.jp || item?.en || item?.id || "?", value: normalizeNumber(item?.count) }))
+      .filter((entry) => entry.value > 0)
+    : [];
+  return [...legacy, ...dynamic];
 }
 
 export function formatApprovalValue(value) {
