@@ -438,6 +438,7 @@ function EquipmentDetailPanel({ equipment, onClose, onEdit }) {
     { label: isJa ? "連絡窓口" : "Contact Via",      value: equipment.contactVia },
     { label: isJa ? "ヘッド数" : "No. of Heads",     value: equipment.noOfHead },
     { label: isJa ? "長さ" : "Length",           value: equipment.tableLength ? `${equipment.tableLength} mm` : undefined },
+    { label: isJa ? "機械タイプ" : "Machine type", value: String(equipment.machineType || "").toUpperCase() === "CNC" ? "CNC" : (isJa ? "プレス" : "Press") },
   ];
 
   return (
@@ -735,6 +736,8 @@ export default function SetsubiDBWorkspace({ refreshToken, onFlash }) {
         contactVia: draft.contactVia || undefined,
         noOfHead: draft.noOfHead || undefined,
         tableLength: draft.tableLength || undefined,
+        // Always sent so switching back to press clears it ("" = not CNC for the tablets)
+        machineType: draft.machineType === "CNC" ? "CNC" : "",
       };
       const username = authUser?.username || "unknown";
       if (editingRecord) {

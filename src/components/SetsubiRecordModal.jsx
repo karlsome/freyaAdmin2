@@ -19,7 +19,7 @@ function buildInitialDraft(record) {
       name: "", 工場: "", installationDate: "", imageURL: "",
       model: "", size: "", serialNo: "", manufactureDate: "",
       voltage: "", manufacturer: "", contactVia: "",
-      noOfHead: "", tableLength: "",
+      noOfHead: "", tableLength: "", machineType: "",
     };
   }
   return {
@@ -36,6 +36,7 @@ function buildInitialDraft(record) {
     contactVia: record.contactVia || "",
     noOfHead: record.noOfHead != null ? String(record.noOfHead) : "",
     tableLength: record.tableLength != null ? String(record.tableLength) : "",
+    machineType: String(record.machineType || "").toUpperCase() === "CNC" ? "CNC" : "",
   };
 }
 
@@ -259,6 +260,19 @@ export default function SetsubiRecordModal({
               />
             </FormField>
           </div>
+
+          {/* Read by the DCP interactive tablet: CNC = send to machine + blade check; anything else = press
+              (トムソンボード scan at Step 3, release paper check only). Not set = press. */}
+          <FormField label={isJa ? "機械タイプ" : "Machine type"} variant="form">
+            <select
+              value={draft.machineType}
+              onChange={(e) => set("machineType", e.target.value)}
+              className={inputCls}
+            >
+              <option value="">{isJa ? "プレス (CNC以外)" : "Press (not CNC)"}</option>
+              <option value="CNC">CNC</option>
+            </select>
+          </FormField>
 
           <div className="grid grid-cols-2 gap-3">
             <FormField label={isJa ? "ヘッド数" : "Number of Heads"} variant="form">
