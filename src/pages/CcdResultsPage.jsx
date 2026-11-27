@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import PageHeader from "../components/PageHeader";
 import StatSummaryCard from "../components/StatSummaryCard";
 import EmptyState from "../components/EmptyState";
 import { query } from "../services/api";
 import { useLanguage } from "../contexts/LanguageContext";
+import CcdSheetAnalysis from "../components/ccd/CcdSheetAnalysis";
+import CcdQrScannerModal from "../components/ccd/CcdQrScannerModal";
 
 // CCD mark results of the NC cutter (ioT/ccd_mark on the cutter's miniPC): one row per finished sheet,
 // the same table the miniPC shows. Stored by the Kurachi server in submittedDB.ccdDB (one doc per machine + sheet ID).
@@ -14,6 +17,7 @@ import { useLanguage } from "../contexts/LanguageContext";
 const DB = "submittedDB";
 const COLLECTION = "ccdDB";
 const MARKS = [1, 2, 3, 4];
+const ID_RE = /CCD-\d{6}-\d{3}/i;
 
 function fmtDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -58,6 +62,8 @@ export default function CcdResultsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [detail, setDetail] = useState(null);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [lookup, setLookup] = useState("");   // message of the last ID lookup (scan / Enter)
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,6 +79,25 @@ export default function CcdResultsPage() {
   }, [from, to]);
 
   useEffect(() => { load(); }, [load]);
+
+  // a full sheet ID (scanned label QR, handheld scanner, or typed + Enter): open that sheet, whatever the date range
+  const openById = useCallback(async (text) => {
+    const m = String(text || "").match(ID_RE);
+    if (!m) {
+      setLookup(L(`"${text}" は シート ID ではありません (CCD-yymmdd-nnn)`, `"${text}" is not a sheet ID (CCD-yymmdd-nnn)`));
+      return;
+    }
+    const id = m[0].toUpperCase();
+    setSearch(id);
+    setLookup("");
+    try {
+      const list = await query(DB, COLLECTION, { id }, { limit: 5 });
+      if (Array.isArray(list) && list.length) setDetail(list[0]);
+      else setLookup(L(`${id} は見つかりません (まだアップロードされていない可能性があります)`, `${id} not found (maybe not uploaded yet)`));
+    } catch (e) {
+      setLookup(e.message || String(e));
+    }
+  }, [L]);
 
   const sebanggos = useMemo(() => [...new Set(rows.map((r) => r["背番号"]).filter(Boolean))].sort(), [rows]);
   const machines = useMemo(() => [...new Set(rows.map((r) => r.machine).filter(Boolean))].sort(), [rows]);
@@ -162,7 +187,16 @@ export default function CcdResultsPage() {
         </div>
         <div className="flex-1 min-w-[200px]">
           <label className={LABEL}>{L("ID / 検索", "ID / search")}</label>
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="CCD-261127-001" className={`w-full ${INPUT}`} />
+          <div className="flex gap-1.5">
+            <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setLookup(""); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && ID_RE.test(search)) openById(search); }}
+              placeholder="CCD-261127-001" className={`w-full ${INPUT}`} />
+            <button type="button" onClick={() => setScanOpen(true)} title={L("ラベルの QR を読む", "Scan the label QR")}
+              className="flex shrink-0 items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)]">
+              <span className="material-symbols-outlined" style={{ fontSize: 18 }}>qr_code_scanner</span>{L("QR", "QR")}
+            </button>
+          </div>
+          {lookup && <div className="mt-1 text-[11px] text-red-500">{lookup}</div>}
         </div>
         <button type="button" onClick={() => { setFrom(daysAgo(6)); setTo(fmtDate(new Date())); setSebanggo(""); setMachine(""); setSearch(""); }}
           className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] shadow-2xs transition-colors">
@@ -229,81 +263,71 @@ export default function CcdResultsPage() {
         </div>
       )}
 
-      {detail && <CcdDetail r={detail} L={L} onClose={() => setDetail(null)} />}
+      {/* portal: above the app's top bar (the page column is its own stacking layer) */}
+      {detail && createPortal(<CcdDetail r={detail} L={L} ja={language === "ja"} onClose={() => setDetail(null)} />, document.body)}
+      {scanOpen && createPortal(<CcdQrScannerModal ja={language === "ja"} onClose={() => setScanOpen(false)}
+        onCode={(t) => { setScanOpen(false); openById(t); }} />, document.body)}
     </section>
   );
 }
 
-function CcdDetail({ r, L, onClose }) {
+function CcdDetail({ r, L, ja, onClose }) {
   useEffect(() => {
     const k = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
   const d = r.deform || {};
-  const deformBlock = (title, v) => (
-    <div className="rounded-[8px] border border-[var(--border)] p-3">
-      <div className="text-xs font-semibold">{title} — {v ? (v.diff >= 0 ? L("伸び", "Stretch") : L("縮み", "Shrinkage")) : "—"}</div>
-      {v ? (
-        <>
-          <div className="text-[11px] text-[var(--text-muted)] tabular-nums">{v.pce.toFixed(2)} → {v.est.toFixed(2)} mm</div>
-          <div className={`text-lg tabular-nums ${mmClass(v.diff)}`}>{sgn(v.diff)} mm ({sgn(v.pct)}%)</div>
-        </>
-      ) : <div className="text-[11px] text-[var(--text-muted)]">{L("3 つ以上のマークが必要", "needs 3 or more marks")}</div>}
-    </div>
-  );
+  const meta = [r.mode, r.outcome, r.reference ? `${L("基準", "ref")} ${r.reference}` : ""].filter(Boolean).join(" - ");
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="freya-card w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--surface)] shadow-xl">
-        <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3">
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-2 sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="freya-card flex max-h-[94vh] w-full max-w-7xl flex-col overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--surface)] shadow-xl">
+        <div className="flex items-start gap-3 border-b border-[var(--border)] px-4 py-3">
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold text-[var(--freya-blue)]">{r.id || "—"}</div>
-            <div className="text-xs text-[var(--text-muted)]">{r.date} {r.time} · {r["背番号"]} · {r.machine} · {L("基準", "ref")} {r.reference}</div>
+            <div className="text-base font-bold text-[var(--text-primary)]">
+              <span className="text-[var(--freya-blue)]">{r.id || "-"}</span>
+              <span className="ml-3">{r.date} {r.time}</span>
+              <span className="ml-3">{r["背番号"]}</span>
+            </div>
+            <div className="text-xs text-[var(--text-muted)]">{meta} · {r.machine}</div>
           </div>
           <button type="button" onClick={onClose} className="rounded-[6px] border border-[var(--border)] px-2 py-1 text-xs hover:bg-[var(--surface-hover)]">
             <span className="material-symbols-outlined" style={{ fontSize: 16 }}>close</span>
           </button>
         </div>
-        <div className="space-y-4 p-4 text-xs text-[var(--text-primary)]">
-          <div>
-            <div className="mb-1 font-semibold">{L("基準マークのずれ (実際の穴 − PCE)", "Reference mark deviation (real hole − PCE)")}</div>
-            <table className="w-full tabular-nums">
-              <thead className="text-[var(--text-muted)]">
-                <tr><th className="text-left py-1">{L("マーク", "Mark")}</th><th className="text-right">ΔX</th><th className="text-right">ΔY</th><th className="text-right">{L("合計", "Total")}</th></tr>
-              </thead>
-              <tbody>
-                {MARKS.map((i) => {
-                  const dx = num(r[`m${i}_dx`]), dy = num(r[`m${i}_dy`]), mm = num(r[`m${i}_mm`]);
-                  if (mm == null) return null;
-                  return (
-                    <tr key={i} className="border-t border-[var(--border)]">
-                      <td className="py-1">{i}</td>
-                      <td className={`text-right ${Math.abs(dx) >= 1.5 ? mmClass(dx) : ""}`}>{sgn(dx)}</td>
-                      <td className={`text-right ${Math.abs(dy) >= 1.5 ? mmClass(dy) : ""}`}>{sgn(dy)}</td>
-                      <td className={`text-right ${mmClass(mm)}`}>{mm.toFixed(2)} mm</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div>
-            <div className="mb-1 font-semibold">{L("材料の変形", "Material deformation")}</div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {deformBlock(L("横方向 (X)", "Horizontal (X)"), d.x)}
-              {deformBlock(L("縦方向 (Y)", "Vertical (Y)"), d.y)}
+        <div className="overflow-y-auto p-4 text-[var(--text-primary)]">
+          {r.sheet ? (
+            <CcdSheetAnalysis key={r._id || r.id} sheet={r.sheet} ja={ja} />
+          ) : (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-[8px] border border-dashed border-[var(--border)] p-3 text-[var(--text-muted)]">
+                {L("このシートの図のデータはまだありません。更新した miniPC アプリが再送信すると表示されます。",
+                  "No picture data for this sheet yet. It appears once the updated miniPC app sends the sheet again.")}
+              </div>
+              <table className="w-full tabular-nums">
+                <thead className="text-[var(--text-muted)]">
+                  <tr><th className="py-1 text-left">{L("マーク", "Mark")}</th><th className="text-right">dX</th><th className="text-right">dY</th><th className="text-right">{L("合計", "Total")}</th></tr>
+                </thead>
+                <tbody>
+                  {MARKS.map((i) => {
+                    const dx = num(r[`m${i}_dx`]), dy = num(r[`m${i}_dy`]), mm = num(r[`m${i}_mm`]);
+                    if (mm == null) return null;
+                    return (
+                      <tr key={i} className="border-t border-[var(--border)]">
+                        <td className="py-1">{i}</td><td className="text-right">{sgn(dx)}</td><td className="text-right">{sgn(dy)}</td>
+                        <td className={`text-right ${mmClass(mm)}`}>{mm.toFixed(2)} mm</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div>X {d.x ? `${d.x.pce.toFixed(2)} → ${d.x.est.toFixed(2)} mm (${sgn(d.x.diff)} mm)` : "-"} · Y {d.y ? `${d.y.pce.toFixed(2)} → ${d.y.est.toFixed(2)} mm (${sgn(d.y.diff)} mm)` : "-"} · {L("放射", "radial")} {d.radial == null ? "-" : `${sgn(d.radial)}%`}</div>
             </div>
-            <div className="mt-2 flex justify-between rounded-[8px] border border-[var(--border)] p-3">
-              <span className="font-semibold">{L("全体の放射方向の伸び", "Overall radial stretch")}</span>
-              <span className="tabular-nums font-semibold">{d.radial == null ? "—" : `${sgn(d.radial)}%`}</span>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[var(--text-muted)]">
-            <span>{L("モード / 結果", "Mode / outcome")}</span><span className="text-right text-[var(--text-primary)]">{[r.mode, r.outcome].filter(Boolean).join(" · ")}</span>
-            <span>PCE</span><span className="text-right text-[var(--text-primary)]">{r.pce || "—"}</span>
-            <span>{L("切断チェック (倍率 X / Y)", "Cut check (scale X / Y)")}</span>
-            <span className="text-right text-[var(--text-primary)] tabular-nums">{r.cut_scale_x ? `${r.cut_scale_x} / ${r.cut_scale_y} · median ${r.cut_median_mm} mm` : "—"}</span>
-            <span>{L("送信", "Uploaded")}</span><span className="text-right text-[var(--text-primary)]">{r.uploadedAt ? new Date(r.uploadedAt).toLocaleString() : "—"}</span>
+          )}
+          <div className="mt-5 grid grid-cols-1 gap-x-6 gap-y-1 border-t border-[var(--border)] pt-3 text-[11px] text-[var(--text-muted)] sm:grid-cols-3">
+            <span>PCE: <span className="text-[var(--text-primary)]">{r.pce || "-"}</span></span>
+            <span>{L("切断チェック (倍率 X / Y)", "Cut check (scale X / Y)")}: <span className="tabular-nums text-[var(--text-primary)]">{r.cut_scale_x ? `${r.cut_scale_x} / ${r.cut_scale_y} · median ${r.cut_median_mm} mm` : "-"}</span></span>
+            <span>{L("送信", "Uploaded")}: <span className="text-[var(--text-primary)]">{r.uploadedAt ? new Date(r.uploadedAt).toLocaleString() : "-"}</span></span>
           </div>
         </div>
       </div>
