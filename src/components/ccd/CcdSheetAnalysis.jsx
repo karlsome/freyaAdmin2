@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 // Sheet analysis of one CCD record - the same picture and numbers as the miniPC's sheet window / PDF
 // (ioT/ccd_mark/sheet_pdf.py analyse + render_page, ported). Input: record.sheet = the app's sheet view
@@ -105,7 +105,7 @@ const LAYERS = [
 ];
 
 // draws outlines + marks; P = display transform (PCE mm -> svg units, y up -> down), r = marker radius, w = line width
-function Layers({ a, lines, P, r, w, show }) {
+function Layers({ a, lines, P, r, w, show, marksOn = true }) {
   const bf = a.before || ((x, y) => [x, y]);
   const path = (f) => lines.map((l) => "M" + l.map((p) => P(...f(...p)).map((q) => q.toFixed(3)).join(" ")).join("L")).join("");
   return (
@@ -113,7 +113,7 @@ function Layers({ a, lines, P, r, w, show }) {
       {show.before && <path d={path(bf)} stroke={C.red} strokeWidth={w} />}
       {show.cut && <path d={path((x, y) => [x, y])} stroke={C.blue} strokeWidth={w} strokeDasharray={`${w * 5} ${w * 3}`} />}
       {show.est && a.model && <path d={path(a.model)} stroke={C.green} strokeWidth={w} strokeDasharray={`${w * 4} ${w * 2.6}`} />}
-      {a.marks.map((m) => {
+      {marksOn && a.marks.map((m) => {
         const p = a.per[m.id];
         const [ox, oy] = P(m.x, m.y);
         const [rx, ry] = P(...bf(m.x, m.y));
@@ -134,8 +134,72 @@ function Layers({ a, lines, P, r, w, show }) {
   );
 }
 
-// main picture: true size, fitted; wheel = zoom at the cursor, drag = move, double click = fit
-function MainPicture({ a, lines, V, show, ja }) {
+// marks drawn in screen pixels (u = svg units per pixel), like the miniPC zoom view: rings at the PCE spots,
+// filled blue dot = hole the CCD found, black line = measured deviation, purple dashed = residual.
+// detail (zoomed in): an info panel next to each mark.
+function ScreenMarks({ a, P, u, show, ja, detail }) {
+  const bf = a.before || ((x, y) => [x, y]);
+  const pos = a.marks.map((m) => P(...(a.per[m.id] ? a.per[m.id].act : [m.x, m.y])));
+  const cut = a.marks.map((m) => P(m.x, m.y));
+  const cx = cut.reduce((t, q) => t + q[0], 0) / (cut.length || 1), cy = cut.reduce((t, q) => t + q[1], 0) / (cut.length || 1);
+  const r = 8 * u, fs = 13 * u;
+  const halo = { stroke: "#fff", strokeWidth: 13 * 0.22, paintOrder: "stroke", strokeLinejoin: "round" };
+  // text at its pixel size in a group scaled by u: tiny font sizes in svg units render garbled when zoomed in
+  const T = ({ x, y, size, children, ...rest }) => (
+    <g transform={`translate(${x} ${y}) scale(${u})`}>
+      <text x={0} y={0} fontSize={size / u} {...halo} strokeWidth={(size / u) * 0.22} {...rest}>{children}</text>
+    </g>
+  );
+  return (
+    <g style={{ fontFamily: "system-ui, sans-serif" }}>
+      {a.marks.map((m, i) => {
+        const p = a.per[m.id], raw = a.diff[m.id];
+        const [tx, ty] = pos[i], [mx, my] = cut[i];
+        const bp = P(...bf(m.x, m.y)), ep = p && p.est ? P(...p.est) : null;
+        // label / panel away from the nearest mark (or from the centre); zoomed in: to the right
+        let ux, uy;
+        const near = pos.reduce((b, q, n) => (n !== i && Math.hypot(q[0] - tx, q[1] - ty) < b.d ? { d: Math.hypot(q[0] - tx, q[1] - ty), q } : b), { d: Infinity, q: null });
+        if (detail) { ux = 1; uy = 0; } else if (near.q && near.d > 1e-6 && near.d < 250 * u) { ux = tx - near.q[0]; uy = ty - near.q[1]; } else { ux = tx - cx; uy = ty - cy; }
+        const un = Math.hypot(ux, uy) || 1; ux /= un; uy /= un;
+        const off = r * 1.6 + fs * 0.3, lx = tx + ux * off, ly = ty + uy * off;
+        const anchor = ux > 0.35 ? "start" : ux < -0.35 ? "end" : "middle";
+        const rows = detail && raw ? [
+          [ja ? `マーク ${m.id}` : `Mark ${m.id}`, fs, 700, C.black],
+          [ja ? `測定したずれ: ${Math.hypot(...raw).toFixed(2)} mm` : `Measured deviation: ${Math.hypot(...raw).toFixed(2)} mm`, fs * 0.85, 500, C.black],
+          [ja ? `X のずれ: ${sgn(raw[0])} mm` : `X deviation: ${sgn(raw[0])} mm`, fs * 0.85, 500, C.black],
+          [ja ? `Y のずれ: ${sgn(raw[1])} mm` : `Y deviation: ${sgn(raw[1])} mm`, fs * 0.85, 500, C.black],
+          ...(p && p.res != null ? [[ja ? `残差: ${p.res.toFixed(2)} mm` : `Residual error: ${p.res.toFixed(2)} mm`, fs * 0.85, 600, C.purple]] : []),
+        ] : null;
+        const by = uy > 0.35 ? fs * 0.9 : uy < -0.35 ? -fs * 0.9 : fs * 0.1;   // svg y grows downwards
+        return (
+          <g key={m.id}>
+            {show.before && <circle cx={bp[0]} cy={bp[1]} r={r} fill="none" stroke={C.red} strokeWidth={2 * u} />}
+            {show.cut && <circle cx={mx} cy={my} r={r * 0.75} fill="none" stroke={C.blue} strokeWidth={2 * u} />}
+            {p && show.est && ep && <circle cx={ep[0]} cy={ep[1]} r={5 * u} fill="none" stroke={C.green} strokeWidth={1.5 * u} />}
+            {p && show.dev && <line x1={mx} y1={my} x2={tx} y2={ty} stroke={C.black} strokeWidth={1.5 * u} />}
+            {p && <circle cx={tx} cy={ty} r={4 * u} fill={C.blue} />}
+            {p && show.resid && ep && <line x1={ep[0]} y1={ep[1]} x2={tx} y2={ty} stroke={C.purple} strokeWidth={2 * u} strokeDasharray={`${5 * u} ${3 * u}`} strokeLinecap="round" />}
+            {show.labels && (rows
+              ? rows.map(([t, size, wt, fill], k) => (
+                <T key={k} x={lx} y={ly - (rows.length - 1) * fs * 0.55 + k * fs * 1.15 + fs * 0.35} size={size} fontWeight={wt} fill={fill} textAnchor={anchor}>{t}</T>))
+              : (
+                <>
+                  <T x={lx} y={ly + by} size={fs} fontWeight="700" fill={C.black} textAnchor={anchor}>
+                    {raw ? `${m.id} · ${Math.hypot(...raw).toFixed(2)} mm` : `${m.id} · -`}
+                  </T>
+                  {raw && <T x={lx} y={ly + by + fs * 1.05} size={fs * 0.8} fontWeight="500" fill={C.black} textAnchor={anchor}>{`ΔX ${sgn(raw[0])}  ΔY ${sgn(raw[1])}`}</T>}
+                </>
+              ))}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+// main picture: true size, fitted; wheel = zoom at the cursor, drag = move, click a mark / a close-up = zoom to it,
+// double click = fit
+function MainPicture({ a, lines, V, show, ja, focus, onFocus }) {
   const box = useMemo(() => {
     const bf = a.before || ((x, y) => [x, y]);
     let pts = [...lines.flat(), ...a.marks.map((m) => [m.x, m.y])];
@@ -150,6 +214,50 @@ function MainPicture({ a, lines, V, show, ja }) {
   const [px, setPx] = useState([600, 600]);     // drawn size of the svg (width, height)
   const ref = useRef(null);
   const drag = useRef(null);
+  const anim = useRef(0);
+  const vbRef = useRef(vb);
+  useEffect(() => { vbRef.current = vb; }, [vb]);
+  const P = useCallback((x, y) => { const q = V(x, y); return [q[0], -q[1]]; }, [V]);
+
+  // animated move of the view (log-scale zoom, like the miniPC)
+  const animateTo = useCallback((to) => {
+    cancelAnimationFrame(anim.current);
+    const from = vbRef.current, t0 = performance.now(), dur = 320;
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      const w = Math.exp(Math.log(from[2]) + (Math.log(to[2]) - Math.log(from[2])) * e);
+      const h = Math.exp(Math.log(from[3]) + (Math.log(to[3]) - Math.log(from[3])) * e);
+      const fcx = from[0] + from[2] / 2, fcy = from[1] + from[3] / 2, tcx = to[0] + to[2] / 2, tcy = to[1] + to[3] / 2;
+      const mx = fcx + (tcx - fcx) * e, my = fcy + (tcy - fcy) * e;
+      setVb([mx - w / 2, my - h / 2, w, h]);
+      if (k < 1) anim.current = requestAnimationFrame(step);
+    };
+    anim.current = requestAnimationFrame(step);
+  }, []);
+
+  // zoom to one mark: PCE spot, CCD hole and estimated centre, room on the right for the info panel
+  const zoomTo = useCallback((id) => {
+    const m = a.marks.find((k) => k.id === id);
+    if (!m || !box) return;
+    const p = a.per[id];
+    const pts = [P(m.x, m.y), ...(p ? [P(...p.act), ...(p.est ? [P(...p.est)] : [])] : [])];
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 0.5);
+    const el = ref.current;
+    const ar = el && el.clientWidth ? el.clientHeight / el.clientWidth : box[3] / box[2];   // the drawn box, not the sheet
+    let w = Math.min(Math.max(span * 3.2, 6), 50), h = w * ar;
+    if (h < span * 2.2) { h = span * 2.2; w = h / ar; }
+    const mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2;
+    animateTo([mx - w * 0.4, my - h / 2, w, h]);            // the marks at 40 % of the width
+  }, [a, box, P, animateTo]);
+
+  useEffect(() => {
+    if (!focus) return;
+    if (focus.id) zoomTo(focus.id);
+    else if (box) animateTo(box);
+  }, [focus, zoomTo, animateTo, box]);
+  useEffect(() => () => cancelAnimationFrame(anim.current), []);
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
@@ -157,10 +265,11 @@ function MainPicture({ a, lines, V, show, ja }) {
     ro.observe(el);
     const wheel = (e) => {
       e.preventDefault();
+      cancelAnimationFrame(anim.current);
       setVb((cur) => {
         const rc = el.getBoundingClientRect();
         const f = e.deltaY > 0 ? 1.25 : 0.8;
-        const nw = Math.min(Math.max(cur[2] * f, 2), box[2] * 1.5), k = nw / cur[2];
+        const nw = Math.min(Math.max(cur[2] * f, 1), box[2] * 1.5), k = nw / cur[2];
         const mx = cur[0] + ((e.clientX - rc.left) / rc.width) * cur[2], my = cur[1] + ((e.clientY - rc.top) / rc.height) * cur[3];
         return [mx - (mx - cur[0]) * k, my - (my - cur[1]) * k, nw, cur[3] * k];
       });
@@ -169,47 +278,54 @@ function MainPicture({ a, lines, V, show, ja }) {
     return () => { ro.disconnect(); el.removeEventListener("wheel", wheel); };
   }, [box]);
   if (!box || !vb) return null;
-  const P = (x, y) => { const q = V(x, y); return [q[0], -q[1]]; };
   const u = Math.max(vb[2] / px[0], vb[3] / px[1]);   // svg units per screen pixel (viewBox "meet": the tighter side)
   const zoom = box[2] / vb[2];
-  const sp = a.marks.map((m) => P(m.x, m.y));
-  const cxm = box[0] + box[2] / 2;
+  const detail = vb[2] < 60;                            // zoomed in: info panel per mark
+
+  // a click (not a drag) near a mark zooms to it
+  const clickMark = (e) => {
+    const el = ref.current, ctm = el?.getScreenCTM();
+    if (!ctm) return;
+    let best = null, bd = 40;
+    for (const m of a.marks) {
+      const p = a.per[m.id];
+      for (const q of [P(m.x, m.y), ...(p ? [P(...p.act)] : [])]) {
+        const pt = el.createSVGPoint(); pt.x = q[0]; pt.y = q[1];
+        const s = pt.matrixTransform(ctm), d = Math.hypot(s.x - e.clientX, s.y - e.clientY);
+        if (d < bd) { bd = d; best = m.id; }
+      }
+    }
+    if (best) onFocus(best);
+  };
+
   return (
     <div className="relative">
       <svg ref={ref} viewBox={vb.join(" ")} className="w-full cursor-grab select-none rounded-[6px] border border-[var(--border)] bg-white"
         style={{ aspectRatio: `${box[2]} / ${box[3]}`, maxHeight: "62vh" }}
-        onMouseDown={(e) => { drag.current = { x: e.clientX, y: e.clientY, vb }; }}
+        onMouseDown={(e) => { cancelAnimationFrame(anim.current); drag.current = { x: e.clientX, y: e.clientY, vb, moved: false }; }}
         onMouseMove={(e) => {
           const d = drag.current;
           if (!d) return;
-          const k = u;
-          setVb([d.vb[0] - (e.clientX - d.x) * k, d.vb[1] - (e.clientY - d.y) * k, d.vb[2], d.vb[3]]);
+          if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.moved = true;
+          if (d.moved) setVb([d.vb[0] - (e.clientX - d.x) * u, d.vb[1] - (e.clientY - d.y) * u, d.vb[2], d.vb[3]]);
         }}
-        onMouseUp={() => { drag.current = null; }} onMouseLeave={() => { drag.current = null; }}
-        onDoubleClick={() => setVb(box)}>
-        <Layers a={a} lines={lines} P={P} r={Math.max(0.12, 3 * u)} w={1.2 * u} show={show} />
-        {show.labels && a.marks.map((m, i) => {
-          const [ox, oy] = sp[i];
-          const raw = a.diff[m.id];
-          const near = sp.reduce((b, q, j) => (j !== i && Math.hypot(q[0] - ox, q[1] - oy) < b.d ? { d: Math.hypot(q[0] - ox, q[1] - oy), q } : b), { d: 1e9, q: null });
-          const right = near.d < 90 * u ? ox >= near.q[0] : ox >= cxm;
-          const lx = ox + (right ? 10 : -10) * u;
-          const anchor = right ? "start" : "end";
-          return (
-            <g key={m.id} fill={C.black} style={{ fontFamily: "system-ui, sans-serif" }}>
-              <circle cx={ox} cy={oy} r={7 * u} fill="none" stroke={C.grey} strokeWidth={0.6 * u} />
-              <text x={lx} y={oy - 1 * u} fontSize={12 * u} fontWeight="700" textAnchor={anchor}>
-                {raw ? `${m.id} - ${Math.hypot(...raw).toFixed(2)} mm` : m.id}
-              </text>
-              {raw && <text x={lx} y={oy + 11 * u} fontSize={10 * u} textAnchor={anchor}>{`dX ${sgn(raw[0])}  dY ${sgn(raw[1])}`}</text>}
-            </g>
-          );
-        })}
+        onMouseUp={(e) => { const d = drag.current; drag.current = null; if (d && !d.moved) clickMark(e); }}
+        onMouseLeave={() => { drag.current = null; }}
+        onDoubleClick={() => onFocus(null)}>
+        <Layers a={a} lines={lines} P={P} r={0} w={1.2 * u} show={show} marksOn={false} />
+        <ScreenMarks a={a} P={P} u={u} show={show} ja={ja} detail={detail} />
       </svg>
-      <div className="pointer-events-none absolute left-2 top-1.5 text-[10px] text-[var(--text-muted)]">
-        {ja ? "実寸 - CCD の穴1 と穴2 が水平になるよう回転 - ホイールで拡大、ドラッグで移動、ダブルクリックで全体" : "True size - turned so CCD holes 1 and 2 are level - wheel to zoom, drag to move, double click to fit"}
+      <div className="pointer-events-none absolute left-2 right-14 top-1.5 rounded bg-white/80 px-1 text-[10px] text-[var(--text-muted)]">
+        {ja ? "実寸 - 穴1 と穴2 を水平に - マーク / 下の拡大図をクリックで拡大、ホイールで拡大、ドラッグで移動、ダブルクリックで全体"
+          : "True size - holes 1 and 2 level - click a mark or a close-up below to zoom to it, wheel to zoom, drag to move, double click to fit"}
         {zoom > 1.05 ? `  ·  x${zoom.toFixed(1)}` : ""}
       </div>
+      {zoom > 1.05 && (
+        <button type="button" onClick={() => onFocus(null)}
+          className="absolute right-2 top-1.5 rounded-[6px] border border-[var(--border)] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#111] shadow-sm hover:bg-slate-50">
+          {ja ? "全体" : "Fit"}
+        </button>
+      )}
       <svg className="pointer-events-none absolute bottom-2 right-3" width="40" height="40" viewBox="0 0 40 40">
         <path d="M6 34H32M6 34V8" stroke="#111" strokeWidth="1.2" fill="none" />
         <path d="M36 34l-5-2.5v5zM6 4l-2.5 5h5z" fill="#111" />
@@ -219,7 +335,7 @@ function MainPicture({ a, lines, V, show, ja }) {
   );
 }
 
-function CloseUp({ a, m, lines, V, show, ja }) {
+function CloseUp({ a, m, lines, V, show, ja, active, onClick }) {
   const p = a.per[m.id];
   const pts = [[m.x, m.y], p.act, ...(p.est ? [p.est] : [])].map((q) => V(...q));
   const mx = (Math.min(...pts.map((q) => q[0])) + Math.max(...pts.map((q) => q[0]))) / 2;
@@ -231,14 +347,15 @@ function CloseUp({ a, m, lines, V, show, ja }) {
   const raw = a.diff[m.id] || [0, 0];
   const mm = Math.hypot(...raw);
   return (
-    <div className="min-w-0">
+    <button type="button" onClick={onClick} className="group min-w-0 text-left" title={ja ? "クリックで上の図をこのマークに拡大" : "Click to zoom the picture to this mark"}>
       <div className="text-[11px] text-[var(--text-muted)]">dX {sgn(raw[0])}  dY {sgn(raw[1])}</div>
-      <svg viewBox={`${mx - h} ${-my - h} ${2 * h} ${2 * h}`} className="aspect-square w-full rounded-[6px] border border-[var(--border)] bg-white">
+      <svg viewBox={`${mx - h} ${-my - h} ${2 * h} ${2 * h}`}
+        className={`aspect-square w-full rounded-[6px] border bg-white transition-shadow group-hover:shadow-md ${active ? "border-[var(--freya-blue)] ring-2 ring-[var(--freya-blue)]" : "border-[var(--border)]"}`}>
         <Layers a={a} lines={near} P={P} r={(2.2 * 2 * h) / 100} w={(0.9 * 2 * h) / 100} show={show} />
       </svg>
       <div className="mt-1 text-xs font-semibold">{ja ? `マーク ${m.id}  (幅 ${(2 * h).toFixed(1)} mm)` : `Mark ${m.id}  (${(2 * h).toFixed(1)} mm wide)`}</div>
       <div className="text-[11px] text-[var(--text-muted)]">{mm.toFixed(2)} mm{p.res != null ? `   ${ja ? "残差" : "residual"} ${p.res.toFixed(2)}` : ""}</div>
-    </div>
+    </button>
   );
 }
 
@@ -247,6 +364,8 @@ export default function CcdSheetAnalysis({ sheet, ja }) {
   const lines = useMemo(() => ((sheet.outline || {}).lines || []).map((l) => l.pts).filter((l) => l && l.length >= 2), [sheet]);
   const V = useMemo(() => levelXf(a), [a]);
   const [show, setShow] = useState(() => Object.fromEntries(LAYERS.map((l) => [l.key, true])));
+  const [focus, setFocus] = useState(null);      // {id} = zoom the picture to that mark, {id: null} = fit
+  const focusOn = useCallback((id) => setFocus({ id }), []);
   const L = (en, jp) => (ja ? jp : en);
   const ids = a.marks.filter((m) => a.per[m.id]).slice(0, 4);
   const sc = a.st.scale_pct;
@@ -257,9 +376,10 @@ export default function CcdSheetAnalysis({ sheet, ja }) {
         {!sheet.theta_known && (
           <div className="text-[11px] text-[var(--text-muted)]">{L("Sheet turn not recorded: picture approximate, numbers exact.", "回転角の記録なし: 図は概算、数値は正確。")}</div>
         )}
-        <MainPicture a={a} lines={lines} V={V} show={show} ja={ja} />
+        <MainPicture a={a} lines={lines} V={V} show={show} ja={ja} focus={focus} onFocus={focusOn} />
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {ids.map((m) => <CloseUp key={m.id} a={a} m={m} lines={lines} V={V} show={show} ja={ja} />)}
+          {ids.map((m) => <CloseUp key={m.id} a={a} m={m} lines={lines} V={V} show={show} ja={ja}
+            active={focus?.id === m.id} onClick={() => focusOn(focus?.id === m.id ? null : m.id)} />)}
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-1">
           {LAYERS.map((l) => (
