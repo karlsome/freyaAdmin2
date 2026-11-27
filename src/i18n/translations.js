@@ -75,6 +75,7 @@ const translations = {
     prototype: "Prototype",
     prototypeRequest: "Prototype Request",
     stopCall: "Stop Call",
+    ccdResults: "CCD Mark Results",
     logs: "Logs",
     
     // Prototype App
@@ -931,6 +932,7 @@ const translations = {
     prototype: "試作",
     prototypeRequest: "試作依頼",
     stopCall: "ストップコール",
+    ccdResults: "CCD マーク結果",
     logs: "ログ",
     
     // Prototype App

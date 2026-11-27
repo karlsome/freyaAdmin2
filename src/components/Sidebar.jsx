@@ -12,6 +12,7 @@ const navItems = [
       { icon: "overview",             labelKey: "overview",            page: "factory/overview" },
       { icon: "summarize",            labelKey: "reports",             page: "factory/reports" },
       { icon: "phone_missed",        labelKey: "stopCall",            page: "factory/stopCall" },
+      { icon: "center_focus_strong", labelKey: "ccdResults",          page: "factory/ccd" },
       { icon: "sensors",              labelKey: "sensors",             page: "sensors" },
       { icon: "developer_board",     labelKey: "devices",             page: "devices" },
     ]
