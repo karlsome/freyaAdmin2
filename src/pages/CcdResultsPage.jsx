@@ -7,6 +7,7 @@ import { query } from "../services/api";
 import { useLanguage } from "../contexts/LanguageContext";
 import CcdSheetAnalysis from "../components/ccd/CcdSheetAnalysis";
 import CcdQrScannerModal from "../components/ccd/CcdQrScannerModal";
+import { downloadCcdPdf } from "../components/ccd/ccdPdf";
 
 // CCD mark results of the NC cutter (ioT/ccd_mark on the cutter's miniPC): one row per finished sheet,
 // the same table the miniPC shows. Stored by the Kurachi server in submittedDB.ccdDB (one doc per machine + sheet ID).
@@ -272,11 +273,19 @@ export default function CcdResultsPage() {
 }
 
 function CcdDetail({ r, L, ja, onClose }) {
+  const [askPdf, setAskPdf] = useState(false);
+  const [pdfErr, setPdfErr] = useState("");
   useEffect(() => {
-    const k = (e) => { if (e.key === "Escape") onClose(); };
+    const k = (e) => { if (e.key === "Escape") { if (askPdf) setAskPdf(false); else onClose(); } };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
+  }, [onClose, askPdf]);
+  const lastLang = (() => { try { return localStorage.getItem("ccdPdfLang") || (ja ? "ja" : "en"); } catch { return ja ? "ja" : "en"; } })();
+  const pdfGo = (lang) => {
+    setAskPdf(false);
+    try { localStorage.setItem("ccdPdfLang", lang); } catch { /* private mode */ }
+    try { downloadCcdPdf(r, lang); setPdfErr(""); } catch (e) { setPdfErr(e.message || String(e)); }
+  };
   const d = r.deform || {};
   const meta = [r.mode, r.outcome, r.reference ? `${L("基準", "ref")} ${r.reference}` : ""].filter(Boolean).join(" - ");
   return (
@@ -291,10 +300,34 @@ function CcdDetail({ r, L, ja, onClose }) {
             </div>
             <div className="text-xs text-[var(--text-muted)]">{meta} · {r.machine}</div>
           </div>
+          {r.sheet && (
+            <button type="button" onClick={() => setAskPdf(true)}
+              className="flex items-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)]">
+              <span className="material-symbols-outlined" style={{ fontSize: 16 }}>picture_as_pdf</span>PDF
+            </button>
+          )}
           <button type="button" onClick={onClose} className="rounded-[6px] border border-[var(--border)] px-2 py-1 text-xs hover:bg-[var(--surface-hover)]">
             <span className="material-symbols-outlined" style={{ fontSize: 16 }}>close</span>
           </button>
         </div>
+        {pdfErr && <div className="border-b border-[var(--border)] px-4 py-1.5 text-xs text-red-500">PDF: {pdfErr}</div>}
+        {askPdf && (
+          <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/40 p-4" onClick={(e) => { if (e.target === e.currentTarget) setAskPdf(false); }}>
+            <div className="freya-card w-full max-w-xs rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl">
+              <div className="text-sm font-semibold text-[var(--text-primary)]">{L("PDF の言語", "PDF language")}</div>
+              <div className="mt-1 text-xs text-[var(--text-muted)]">{L("どちらの言語で作成しますか?", "Which language should the PDF be in?")}</div>
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                {[["en", "English"], ["ja", "日本語"]].map(([k, lab]) => (
+                  <button key={k} type="button" onClick={() => pdfGo(k)} autoFocus={k === lastLang}
+                    className={`rounded-[8px] border px-3 py-2.5 text-sm font-semibold ${k === lastLang ? "border-[var(--freya-blue)] bg-[var(--freya-blue)] text-white" : "border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"}`}>
+                    {lab}
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => setAskPdf(false)} className="mt-3 w-full text-xs text-[var(--text-muted)] hover:underline">{L("キャンセル", "Cancel")}</button>
+            </div>
+          </div>
+        )}
         <div className="overflow-y-auto p-4 text-[var(--text-primary)]">
           {r.sheet ? (
             <CcdSheetAnalysis key={r._id || r.id} sheet={r.sheet} ja={ja} />
