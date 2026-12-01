@@ -42,7 +42,7 @@ const btn =
 const btnPrimary =
   "inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-bold text-on-primary hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed";
 
-export default function MasterLabelTemplateSection({ record }) {
+export default function MasterLabelTemplateSection({ record, readOnly = false }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const [templates, setTemplates] = useState([]);
@@ -147,7 +147,7 @@ export default function MasterLabelTemplateSection({ record }) {
         <div className="text-[10px] font-bold text-outline uppercase tracking-wider">
           {isJa ? "ラベルテンプレート (印刷ボタン)" : "Label template (print button)"}
         </div>
-        {!editing ? (
+        {readOnly ? null : !editing ? (
           <button type="button" className={btn} onClick={startEdit}>
             <span className="material-symbols-outlined" style={{ fontSize: 14 }}>edit</span>
             {isJa ? "編集" : "Edit"}

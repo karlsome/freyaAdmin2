@@ -11,6 +11,7 @@ import {
 } from "../utils/approvalEdit";
 import CollapsibleSection from "./CollapsibleSection";
 import SensorDevicePhotoPreviewModal from "./SensorDevicePhotoPreviewModal";
+import MasterProductDetailModal from "./MasterProductDetailModal";
 import RecordEditModal from "./RecordEditModal";
 import { useLanguage } from "../contexts/LanguageContext";
 import useEscapeClose from "../hooks/useEscapeClose";
@@ -774,6 +775,38 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
   const [imageLoading, setImageLoading] = useState(true);
   const [copied,       setCopied]       = useState(false);
   const [photoPreview, setPhotoPreview] = useState(null);
+  // Read-only peek at this item's masterDB record (品番 / 背番号 links, image overlay)
+  const [masterPeek, setMasterPeek] = useState(null); // masterDB doc
+  const [masterPeekState, setMasterPeekState] = useState(""); // "" | "loading" | "missing"
+
+  async function openMasterPeek(by) {
+    const hinban = String(record?.["品番"] || "").trim();
+    const seban = String(record?.["背番号"] || "").trim();
+    const value = by === "背番号" ? seban : hinban;
+    if (!value) return;
+    setMasterPeekState("loading");
+    try {
+      let docs = await query("Sasaki_Coating_MasterDB", "masterDB", { [by]: value }, { limit: 20 });
+      if (!Array.isArray(docs) || !docs.length) {
+        const other = by === "背番号" ? "品番" : "背番号";
+        const otherValue = by === "背番号" ? hinban : seban;
+        docs = otherValue ? await query("Sasaki_Coating_MasterDB", "masterDB", { [other]: otherValue }, { limit: 20 }) : [];
+      }
+      const list = Array.isArray(docs) ? docs : [];
+      // Same item in several factories: the one with both numbers and this record's factory first
+      const score = (d) => (d["品番"] === hinban ? 2 : 0) + (d["背番号"] === seban ? 2 : 0) + (d["工場"] === record?.["工場"] ? 1 : 0);
+      const best = [...list].sort((a, b) => score(b) - score(a))[0];
+      if (best) { setMasterPeek(best); setMasterPeekState(""); }
+      else setMasterPeekState("missing");
+    } catch {
+      setMasterPeekState("missing");
+    }
+  }
+  useEffect(() => {
+    if (masterPeekState !== "missing") return undefined;
+    const t = setTimeout(() => setMasterPeekState(""), 3000);
+    return () => clearTimeout(t);
+  }, [masterPeekState]);
 
   const [isEditing, setIsEditing] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
@@ -960,7 +993,33 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
                 {isJa ? `${processName}工程 — 実績詳細` : `${processName} Process — Record Details`}
               </h3>
             </div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] mt-1 font-mono">{record["品番"]} / {record["背番号"]}</p>
+            <p className="text-[15px] font-semibold tracking-[0.02em] text-[var(--text-muted)] mt-1 font-mono flex flex-wrap items-center gap-x-1.5">
+              {["品番", "背番号"].map((key, i) => (
+                <span key={key} className="inline-flex items-center gap-1">
+                  {i > 0 && <span>/</span>}
+                  {record[key] ? (
+                    <button
+                      type="button"
+                      onClick={() => openMasterPeek(key)}
+                      title={isJa ? `${key}のマスターを見る` : `View this item in masterDB (${key})`}
+                      className="font-mono uppercase text-[var(--freya-blue)] underline decoration-dotted underline-offset-2 hover:decoration-solid cursor-pointer"
+                    >
+                      {record[key]}
+                    </button>
+                  ) : (
+                    <span>—</span>
+                  )}
+                </span>
+              ))}
+              {masterPeekState === "loading" && (
+                <span className="material-symbols-outlined animate-spin normal-case" style={{ fontSize: 13 }}>progress_activity</span>
+              )}
+              {masterPeekState === "missing" && (
+                <span className="normal-case tracking-normal font-sans text-[var(--semantic-error)]">
+                  {isJa ? "マスターに見つかりません" : "Not found in masterDB"}
+                </span>
+              )}
+            </p>
           </div>
           <div className="flex items-center gap-2">
             {canEdit && (
@@ -995,6 +1054,7 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
           {imageLoading ? (
             <div className="w-full h-40 rounded-[6px] bg-[var(--surface)] border border-[var(--border)] animate-pulse" />
           ) : imageData?.imageURL ? (
+            <div className="relative" data-img-wrap>
             <button
               type="button"
               onClick={() => setPhotoPreview({
@@ -1011,9 +1071,20 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
                 src={imageData.imageURL}
                 alt={imageData["品名"] ?? record["品番"]}
                 className="w-full max-h-52 object-contain bg-black/10"
-                onError={(e) => { e.currentTarget.closest("button").classList.add("hidden"); }}
+                onError={(e) => { e.currentTarget.closest("[data-img-wrap]").classList.add("hidden"); }}
               />
             </button>
+            {/* Quick peek at the item's masterDB record */}
+            <button
+              type="button"
+              onClick={() => openMasterPeek("品番")}
+              title={isJa ? "マスターを見る" : "View in masterDB"}
+              aria-label={isJa ? "マスターを見る" : "View in masterDB"}
+              className="absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white shadow-md backdrop-blur-sm transition hover:bg-black/75 hover:scale-105 cursor-pointer"
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: 17 }}>open_in_new</span>
+            </button>
+            </div>
           ) : (
             <div className="w-full h-10 flex items-center justify-center rounded-[6px] bg-[var(--surface)]
                             border border-[var(--border)] text-xs text-[var(--text-muted)] gap-1.5">
@@ -1324,6 +1395,15 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
         loadLinkedProductOptions={searchApprovalMasterProducts}
         loadFieldPickerOptions={loadFieldPickerOptions}
       />
+      {masterPeek && (
+        <MasterProductDetailModal
+          open
+          readOnly
+          layered
+          record={masterPeek}
+          onClose={() => setMasterPeek(null)}
+        />
+      )}
     </div>
   );
 
