@@ -3,10 +3,13 @@
 // downloads that .lbx from the server and prints it on the Brother; Smooth Print (fallback) uses the file with the
 // same name on the tablet. No template = the tablet's old rule (sample6.lbx, SRS3.lbx, NC21.lbx, 311BPlr*.lbx).
 // Templates are shared by all items: uploading a file with an existing name replaces it for every item using it.
-import { useCallback, useEffect, useRef, useState } from "react";
+// Read-only until Edit is pressed (no accidental changes while reading); the choice is a gallery of previews.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "../contexts/LanguageContext";
 import { readStoredAuthUser } from "../utils/auth";
 import { BASE_URL, updateMasterRecord } from "../services/api";
+import LbxPreview from "./LbxPreview";
+import { itemLabelValues, tabletRuleTemplate } from "../utils/lbxPreview";
 
 function toBase64(file) {
   return new Promise((resolve, reject) => {
@@ -46,6 +49,8 @@ export default function MasterLabelTemplateSection({ record }) {
   const [assigned, setAssigned] = useState(record?.labelTemplate || "");
   const [choice, setChoice] = useState(record?.labelTemplate || "");
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [filter, setFilter] = useState("");
   const [msg, setMsg] = useState(null); // { ok, text }
   const fileRef = useRef(null);
   const recordId = record?._id?.$oid ?? record?._id;
@@ -68,8 +73,10 @@ export default function MasterLabelTemplateSection({ record }) {
       await updateMasterRecord({ recordId, updates: { labelTemplate: name }, username: user?.username || "unknown", role: user?.role });
       setAssigned(name);
       setMsg({ ok: true, text: name ? (isJa ? `「${name}」を設定しました` : `Set to ${name}`) : (isJa ? "標準に戻しました" : "Back to the default") });
+      return true;
     } catch (e) {
       setMsg({ ok: false, text: e.message });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -102,6 +109,37 @@ export default function MasterLabelTemplateSection({ record }) {
 
   const current = templates.find((t) => t.name === assigned);
   const missing = assigned && templates.length > 0 && !current;
+  const values = useMemo(() => itemLabelValues(record), [record]);
+  const ruleName = tabletRuleTemplate(record);
+  const shaOf = (name) => templates.find((t) => t.name === name)?.sha256;
+  const shown = assigned || ruleName; // what the print button uses for this item
+  const choiceShown = choice || ruleName;
+  const list = templates.filter((t) => !filter || t.name.toLowerCase().includes(filter.toLowerCase()));
+
+  function startEdit() { setChoice(assigned); setMsg(null); setFilter(""); setEditing(true); }
+  function cancelEdit() { setChoice(assigned); setEditing(false); }
+  async function save() {
+    if (await assign(choice)) setEditing(false);
+  }
+
+  const card = (name, label, sub) => {
+    const sel = choice === name;
+    return (
+      <button
+        key={name || "__default"}
+        type="button"
+        onClick={() => setChoice(name)}
+        className={`text-left rounded-xl border p-2 transition-all cursor-pointer bg-surface ${sel ? "border-primary ring-2 ring-primary/40" : "border-outline-variant/40 hover:border-primary/50"}`}
+      >
+        <LbxPreview name={name || ruleName} sha={shaOf(name || ruleName)} values={values} thumb />
+        <div className="mt-1.5 flex items-center justify-between gap-1">
+          <span className="font-mono text-[11px] font-bold text-on-surface truncate">{label}</span>
+          {sel && <span className="material-symbols-outlined text-primary" style={{ fontSize: 16 }}>check_circle</span>}
+        </div>
+        {sub && <div className="text-[10px] text-outline truncate">{sub}</div>}
+      </button>
+    );
+  };
 
   return (
     <div className="bg-surface-variant/10 border border-outline-variant/25 rounded-xl p-4">
@@ -109,51 +147,88 @@ export default function MasterLabelTemplateSection({ record }) {
         <div className="text-[10px] font-bold text-outline uppercase tracking-wider">
           {isJa ? "ラベルテンプレート (印刷ボタン)" : "Label template (print button)"}
         </div>
-        <button type="button" className={btn} disabled={busy} onClick={() => fileRef.current?.click()}>
-          <span className="material-symbols-outlined" style={{ fontSize: 14 }}>upload</span>
-          {isJa ? ".lbx をアップロード" : "Upload .lbx"}
-        </button>
-        <input ref={fileRef} type="file" accept=".lbx" className="hidden" onChange={(e) => upload(e.target.files?.[0])} />
-      </div>
-
-      <div className="flex flex-col gap-1 mb-3">
-        <span className="text-[10px] font-semibold text-outline uppercase">{isJa ? "現在" : "Current"}</span>
-        <span className="font-mono font-bold text-sm text-on-surface">
-          {assigned || (isJa ? "標準 (タブレットの既定: sample6.lbx など)" : "Default (tablet rule: sample6.lbx etc.)")}
-        </span>
-        {current && (
-          <span className="text-[11px] text-outline">
-            {Math.round((current.size || 0) / 1024)} KB · {fmtDate(current.updatedAt)}{current.uploadedBy ? ` · ${current.uploadedBy}` : ""}
-          </span>
-        )}
-        {missing && (
-          <span className="text-[11px] text-[var(--semantic-error)]">
-            {isJa ? "このテンプレートはサーバーにありません。アップロードしてください (印刷はSmooth Printになります)。" : "This template is not on the server. Upload it (until then the tablet uses Smooth Print)."}
-          </span>
+        {!editing ? (
+          <button type="button" className={btn} onClick={startEdit}>
+            <span className="material-symbols-outlined" style={{ fontSize: 14 }}>edit</span>
+            {isJa ? "編集" : "Edit"}
+          </button>
+        ) : (
+          <>
+            <button type="button" className={btn} disabled={busy} onClick={() => fileRef.current?.click()}>
+              <span className="material-symbols-outlined" style={{ fontSize: 14 }}>upload</span>
+              {isJa ? ".lbx をアップロード" : "Upload .lbx"}
+            </button>
+            <input ref={fileRef} type="file" accept=".lbx" className="hidden" onChange={(e) => upload(e.target.files?.[0])} />
+          </>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          value={choice}
-          onChange={(e) => setChoice(e.target.value)}
-          className="min-w-[220px] rounded-lg border border-outline-variant/40 bg-surface px-2 py-1.5 text-xs text-on-surface"
-        >
-          <option value="">{isJa ? "標準 (タブレットの既定)" : "Default (tablet rule)"}</option>
-          {templates.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
-          {choice && !templates.some((t) => t.name === choice) && <option value={choice}>{choice}</option>}
-        </select>
-        <button type="button" className={btnPrimary} disabled={busy || choice === assigned} onClick={() => assign(choice)}>
-          {isJa ? "この品番に設定" : "Use for this item"}
-        </button>
-      </div>
+      {!editing && (
+        <div className="flex flex-col gap-1">
+          <span className="text-[10px] font-semibold text-outline uppercase">{isJa ? "現在" : "Current"}</span>
+          <span className="font-mono font-bold text-sm text-on-surface">
+            {assigned || (isJa ? `標準 (タブレットの既定: ${ruleName})` : `Default (tablet rule: ${ruleName})`)}
+          </span>
+          {current && (
+            <span className="text-[11px] text-outline">
+              {Math.round((current.size || 0) / 1024)} KB · {fmtDate(current.updatedAt)}{current.uploadedBy ? ` · ${current.uploadedBy}` : ""}
+            </span>
+          )}
+          {missing && (
+            <span className="text-[11px] text-[var(--semantic-error)]">
+              {isJa ? "このテンプレートはサーバーにありません。アップロードしてください (印刷はSmooth Printになります)。" : "This template is not on the server. Upload it (until then the tablet uses Smooth Print)."}
+            </span>
+          )}
+          <div className="mt-2 max-w-[560px]">
+            <LbxPreview name={shown} sha={shaOf(shown)} values={values} showIssues />
+            <p className="mt-1 text-[10px] text-outline">
+              {isJa ? "この品番の値で表示 (日付は現在時刻、QRは見本の模様です)" : "Shown with this item's values (date = now, the QR is a sample pattern)"}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {editing && (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-start gap-4">
+            <div className="w-full max-w-[460px]">
+              <span className="text-[10px] font-semibold text-outline uppercase">{isJa ? "選択中" : "Selected"}</span>
+              <div className="font-mono font-bold text-sm text-on-surface mb-1">
+                {choice || (isJa ? `標準 (タブレットの既定: ${ruleName})` : `Default (tablet rule: ${ruleName})`)}
+              </div>
+              <LbxPreview name={choiceShown} sha={shaOf(choiceShown)} values={values} showIssues />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder={isJa ? "テンプレートを検索…" : "Search templates…"}
+              className="w-full max-w-[260px] rounded-lg border border-outline-variant/40 bg-surface px-2 py-1.5 text-xs text-on-surface"
+            />
+            <span className="text-[11px] text-outline">{list.length} / {templates.length}</span>
+          </div>
+          <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(170px,1fr))] max-h-[420px] overflow-y-auto pr-1">
+            {!filter && card("", isJa ? "標準 (既定)" : "Default (rule)", ruleName)}
+            {list.map((t) => card(t.name, t.name, fmtDate(t.updatedAt)))}
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <button type="button" className={btn} disabled={busy} onClick={cancelEdit}>{isJa ? "キャンセル" : "Cancel"}</button>
+            <button type="button" className={btnPrimary} disabled={busy || choice === assigned} onClick={save}>
+              {isJa ? "この品番に設定" : "Use for this item"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {msg && <p className={`mt-2 text-[11px] ${msg.ok ? "text-emerald-600" : "text-[var(--semantic-error)]"}`}>{msg.text}</p>}
-      <p className="mt-2 text-[11px] text-outline leading-relaxed">
-        {isJa
-          ? "印刷は設備のminiPCがこのテンプレートを読み込み、ブラザープリンターへ直接送ります。miniPCに届かない時はタブレットのSmooth Printが同じ名前の .lbx で印刷するので、タブレットにも同じファイルを入れておいてください。表 (テーブル)・縦書き・回転を使うテンプレートは miniPC では印刷できず、Smooth Print になります。"
-          : "The machine's miniPC loads this template and sends it straight to the Brother printer. When the miniPC cannot print, the tablet's Smooth Print uses the .lbx with the same name, so keep the same file on the tablets too. Templates with tables, vertical text or rotated objects are printed through Smooth Print."}
-      </p>
+      {editing && (
+        <p className="mt-2 text-[11px] text-outline leading-relaxed">
+          {isJa
+            ? "印刷は設備のminiPCがこのテンプレートを読み込み、ブラザープリンターへ直接送ります。miniPCに届かない時はタブレットのSmooth Printが同じ名前の .lbx で印刷するので、タブレットにも同じファイルを入れておいてください。表 (テーブル)・縦書き・回転を使うテンプレートは miniPC では印刷できず、Smooth Print になります。"
+            : "The machine's miniPC loads this template and sends it straight to the Brother printer. When the miniPC cannot print, the tablet's Smooth Print uses the .lbx with the same name, so keep the same file on the tablets too. Templates with tables, vertical text or rotated objects are printed through Smooth Print."}
+        </p>
+      )}
     </div>
   );
 }
