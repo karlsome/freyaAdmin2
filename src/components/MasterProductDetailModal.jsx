@@ -8,6 +8,7 @@ import MasterProductEditModal from "./MasterProductEditModal";
 import SensorDevicePhotoPreviewModal from "./SensorDevicePhotoPreviewModal";
 import { BladeInfoModal } from "./BladesWorkspace";
 import MasterNcProgramsSection from "./MasterNcProgramsSection";
+import MasterLabelTemplateSection from "./MasterLabelTemplateSection";
 import useEscapeClose from "../hooks/useEscapeClose";
 
 export default function MasterProductDetailModal({
@@ -728,6 +729,9 @@ export default function MasterProductDetailModal({
 
               {/* NC programs for the AOL cutters (non-SCNA items; SCNA has its own NC programs tab) */}
               {record["工場"] !== "SCNA" && record["背番号"] && <MasterNcProgramsSection record={record} onLeave={onClose} />}
+
+              {/* Label template printed by the 小瀬 tablet print button (SCNA uses its own label designer) */}
+              {record["工場"] !== "SCNA" && <MasterLabelTemplateSection key={record?._id?.$oid ?? record?._id} record={record} />}
 
               {/* 5. Remarks */}
               {record["備考"] && (

@@ -30,7 +30,7 @@ function toBase64(file) {
   });
 }
 import EquipmentHistoryBinWorkspace from "./EquipmentHistoryBinWorkspace";
-import SetsubiRecordModal from "./SetsubiRecordModal";
+import SetsubiRecordModal, { isValidIPv4 } from "./SetsubiRecordModal";
 
 // ── Shared sub-components ────────────────────────────────────────────────────
 
@@ -439,6 +439,7 @@ function EquipmentDetailPanel({ equipment, onClose, onEdit }) {
     { label: isJa ? "ヘッド数" : "No. of Heads",     value: equipment.noOfHead },
     { label: isJa ? "長さ" : "Length",           value: equipment.tableLength ? `${equipment.tableLength} mm` : undefined },
     { label: isJa ? "機械タイプ" : "Machine type", value: String(equipment.machineType || "").toUpperCase() === "CNC" ? "CNC" : (isJa ? "プレス" : "Press") },
+    { label: isJa ? "ラベルプリンターIP" : "Label printer IP", value: equipment.labelPrinterIP || undefined },
   ];
 
   return (
@@ -738,6 +739,8 @@ export default function SetsubiDBWorkspace({ refreshToken, onFlash }) {
         tableLength: draft.tableLength || undefined,
         // Always sent so switching back to press clears it ("" = not CNC for the tablets)
         machineType: draft.machineType === "CNC" ? "CNC" : "",
+        // Always sent so it can be cleared; an invalid value is not saved
+        labelPrinterIP: isValidIPv4(draft.labelPrinterIP) ? draft.labelPrinterIP.trim() : "",
       };
       const username = authUser?.username || "unknown";
       if (editingRecord) {
