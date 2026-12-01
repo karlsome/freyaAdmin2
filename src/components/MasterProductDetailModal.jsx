@@ -236,7 +236,7 @@ export default function MasterProductDetailModal({
                     <img
                       src={record.imageURL}
                       alt={record["品番"]}
-                      className="block w-auto h-auto max-w-full max-h-[320px] object-contain rounded-xl cursor-zoom-in shadow-sm hover:scale-[1.02] transition-transform duration-200"
+                      className="block w-auto h-auto max-w-full max-h-[200px] object-contain rounded-xl cursor-zoom-in shadow-sm hover:scale-[1.02] transition-transform duration-200"
                       onClick={() =>
                         setPreviewImage({
                           displayName: record["品番"] || "Product Image",
