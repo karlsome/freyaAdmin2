@@ -670,6 +670,7 @@ function KensaTraceSection({ record, processName }) {
                     <th className={th}>{isJa ? "追加日時" : "Added"}</th>
                     <th className={th}>{isJa ? "作業者" : "Worker"}</th>
                     <th className={th}>{isJa ? "使用ボックス" : "Used in box"}</th>
+                    {spareLots.some((l) => l.sourceBoxId) && <th className={th}>{isJa ? "元の箱" : "From box"}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
@@ -680,6 +681,7 @@ function KensaTraceSection({ record, processName }) {
                       <td className={`${td} font-mono`}>{fmtDT(l.at)}</td>
                       <td className={td}>{l.worker || "—"}</td>
                       <td className={`${td} font-mono`}>{l.boxId || l.consumedByBoxUid || (l.used === false ? (isJa ? "未使用" : "not used") : "—")}</td>
+                      {spareLots.some((x) => x.sourceBoxId) && <td className={`${td} font-mono`}>{l.sourceBoxId || "—"}</td>}
                     </tr>
                   ))}
                 </tbody>
