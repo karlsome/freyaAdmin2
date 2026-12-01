@@ -11,7 +11,7 @@ function hhmm(at) {
 
 /**
  * Live NG of the machine(s) in the current run and the defects it is made of, with the 3% alert and its
- * Acknowledge button (saved in Sasaki_Coating_MasterDB.defectAlertAckLog: who / when / NG at that moment).
+ * Acknowledge button (saved in Sasaki_Coating_MasterDB.freyaAdmin2Logs: who / when / NG at that moment).
  *
  * entries: /api/defects/live machines for this unit (1, or 2 for a pair). Machines of the same tablet session share
  *          one defect list (the tablet logs a run total), each keeps its own NG.

@@ -23,7 +23,7 @@ function initials(name) {
 
 /**
  * Comment thread under one Daily Report card: everyone sees the same thread (newest at the bottom).
- * Saved in Sasaki_Coating_MasterDB.defectAlertAckLog (type "reportComment"). Writers can remove their own comment
+ * Saved in Sasaki_Coating_MasterDB.freyaAdmin2Logs (type "reportComment"). Writers can remove their own comment
  * (kept in the log with deletedAt). Also shows who checked / unchecked the card and when.
  */
 export default function ReportComments({ date, findingId, title, isJa, onChanged }) {

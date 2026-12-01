@@ -62,7 +62,7 @@ export async function fetchLiveDefects(factoryName, date) {
   return data.data || { machines: [], rule: null };
 }
 
-/** An admin acknowledged a machine's NG alert -> saved in Sasaki_Coating_MasterDB.defectAlertAckLog */
+/** An admin acknowledged a machine's NG alert -> saved in Sasaki_Coating_MasterDB.freyaAdmin2Logs */
 export async function acknowledgeDefectAlert(payload) {
   const response = await fetch(`${BASE_URL}api/defects/ack`, {
     method: "POST",
