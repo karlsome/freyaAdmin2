@@ -3,6 +3,7 @@ import { fetchPlannerPlans } from "../../services/plannerApi";
 import { fetchLiveProductionMachines } from "../../services/digitalTwinApi";
 import { fetchRecordByKey } from "../../services/api";
 import RecordDetailModal from "../RecordDetailModal";
+import LiveDefectsCard from "./LiveDefectsCard";
 import { STATUS_THEME, TIMELINE_THEME, effectiveStatus, formatAgo, formatNumber, statusLabel, timelineLabel } from "./twinTheme";
 
 // Stop call wait: calls are often under a minute, so show seconds
@@ -33,7 +34,7 @@ function InfoRow({ icon, label, value }) {
  * - Production Breakdown: completed runs with accurate pieces + live active run
  * - Specification facts and quick actions
  */
-export default function MachineDrawer({ machine, partner, isJa, factory, productionDate, refreshKey, onClose, onCamera, onDetails }) {
+export default function MachineDrawer({ machine, partner, isJa, factory, productionDate, refreshKey, liveDefects, onClose, onCamera, onDetails }) {
   const [hoveredSeg, setHoveredSeg] = useState(null);
   const [planned, setPlanned] = useState([]); // today's production plan products (same source as Factory Status)
   const [live, setLive] = useState([]); // live (unsubmitted) pieces per machine
@@ -212,6 +213,16 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
               : isJa ? "サイクルセンサー未設置" : "No cycle sensor on this machine"}
         </div>
       </div>
+
+      {/* ── Live NG of the current run + the defects behind it (3% alert / Acknowledge) ── */}
+      <LiveDefectsCard
+        entries={[machine.id, together ? partner.id : null].filter(Boolean).map((id) => liveDefects?.byMachine?.[String(id).toUpperCase()])}
+        isJa={isJa}
+        factory={factory}
+        date={productionDate}
+        rule={liveDefects?.rule}
+        onAcked={liveDefects?.reload}
+      />
 
       {/* ── Today's Goal Progress ── */}
       {goal > 0 && (

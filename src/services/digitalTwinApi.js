@@ -48,3 +48,28 @@ export async function fetchLiveProductionMachines(factoryName, date) {
     return [];
   }
 }
+
+/**
+ * Live NG of every running machine and the defects it is made of (from the tablets' defect button logs).
+ * Backend: Kurachi GET /api/defects/live -> { machines: [{ machine, 背番号, sessionID, worker, pieces, ng, pct,
+ *   defects: [{ key, name, count }], over, alert, ack, acks }], rule: { pct, minNg, realertNg, realertPct } }
+ */
+export async function fetchLiveDefects(factoryName, date) {
+  const params = new URLSearchParams({ factory: factoryName, date });
+  const response = await fetch(`${BASE_URL}api/defects/live?${params.toString()}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.success) throw new Error(data?.error || `API ${response.status}`);
+  return data.data || { machines: [], rule: null };
+}
+
+/** An admin acknowledged a machine's NG alert -> saved in Sasaki_Coating_MasterDB.defectAlertAckLog */
+export async function acknowledgeDefectAlert(payload) {
+  const response = await fetch(`${BASE_URL}api/defects/ack`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.success) throw new Error(data?.error || `API ${response.status}`);
+  return data.ack;
+}

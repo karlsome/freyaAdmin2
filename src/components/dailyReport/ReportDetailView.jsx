@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import ChartJS from "../analytics/chartSetup";
-import { CATEGORY_META, SEVERITY_META, columnLabel, fmtUnit, formatCell, md } from "../../utils/dailyReportText";
+import { CATEGORY_META, SEVERITY_META, columnLabel, findingMachines, fmtUnit, formatCell, md } from "../../utils/dailyReportText";
 import useEscapeClose from "../../hooks/useEscapeClose";
 
 // Canvas needs real colours, not CSS variables.
@@ -67,7 +67,7 @@ function TrendChart({ points, unit, color, isDark, onPick }) {
   );
 }
 
-export default function ReportDetailView({ finding, text, isJa, date, checked, onToggleCheck, onClose, onOpenRecord, onOpenLeader, onOpenBypass, onOpenWorker, onOpenGroup, onOpenCalc, onOpenDay, isDark, escDisabled = false }) {
+export default function ReportDetailView({ finding, text, isJa, date, checked, checkInfo = null, comments = null, onToggleCheck, onClose, onOpenRecord, onOpenLeader, onOpenBypass, onOpenWorker, onOpenGroup, onOpenCalc, onOpenDay, isDark, escDisabled = false }) {
   const cat = CATEGORY_META[finding.cat] || CATEGORY_META.data;
   const sev = SEVERITY_META[finding.sev] || SEVERITY_META.info;
   const points = finding.trend?.points || [];
@@ -116,16 +116,21 @@ export default function ReportDetailView({ finding, text, isJa, date, checked, o
                 {isJa ? sev.ja : sev.en}
               </span>
               <span className="text-[13px] text-[var(--text-muted)]">
-                {finding.facs.join(" · ")} · {date}
+                {finding.facs.join(" · ")}{findingMachines(finding, text.title) ? ` · ${findingMachines(finding, text.title)}` : ""} · {date}
               </span>
             </div>
             <h2 className="freya-title">{text.title}</h2>
           </div>
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex flex-col items-end gap-1 flex-shrink-0">
             <button type="button" onClick={onToggleCheck} className="freya-btn-secondary">
               <span className="material-symbols-outlined" style={{ fontSize: 18 }}>{checked ? "check_circle" : "radio_button_unchecked"}</span>
               {checked ? (isJa ? "確認済" : "Checked") : isJa ? "確認済にする" : "Mark as checked"}
             </button>
+            {checked && checkInfo?.checked && checkInfo.by && (
+              <span className="text-[11.5px] text-[var(--text-muted)]">
+                {isJa ? `${checkInfo.by}（${new Date(checkInfo.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" })}）` : `by ${checkInfo.by} · ${new Date(checkInfo.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" })}`}
+              </span>
+            )}
           </div>
         </div>
 
@@ -274,6 +279,8 @@ export default function ReportDetailView({ finding, text, isJa, date, checked, o
             </div>
           </section>
         )}
+
+        {comments}
       </div>
     </article>
   );

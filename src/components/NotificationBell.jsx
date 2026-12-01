@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useLanguage } from "../contexts/LanguageContext";
 import { fetchDailyReportList } from "../services/api";
 import { readChecked, useDailyReportCount, todayLocal } from "../hooks/useDailyReportCount";
-import { CATEGORY_META, SEVERITY_META, describeFinding } from "../utils/dailyReportText";
+import { CATEGORY_META, SEVERITY_META, describeFinding, findingMachines } from "../utils/dailyReportText";
 import "./dailyReport/dailyReport.css";
 import useEscapeClose from "../hooks/useEscapeClose";
 
@@ -125,7 +125,7 @@ export default function NotificationBell() {
                         <span className="min-w-0 flex-1">
                           <span className="block text-[13px] font-semibold leading-snug text-on-surface">{text.title}</span>
                           <span className="mt-0.5 block text-[11px] text-outline truncate">
-                            {f.facs.join(" · ")} · <span className="font-semibold" style={{ color: sev.color }}>{text.big}</span> · {text.normal}
+                            {f.facs.join(" · ")}{findingMachines(f, text.title) ? ` · ${findingMachines(f, text.title)}` : ""} · <span className="font-semibold" style={{ color: sev.color }}>{text.big}</span> · {text.normal}
                           </span>
                         </span>
                         <span className={`${sev.className} flex-shrink-0 !h-5 !px-2 !text-[10px]`}>{isJa ? sev.ja : sev.en}</span>

@@ -1108,6 +1108,39 @@ export async function fetchDailyReportSummary(date, exclude = []) {
   return res.json();
 }
 
+/** Who checked which report + comment counts for a day: { findings: { [id]: { comments, check: { checked, by, at } | null } } } */
+export async function fetchReportActivity(date) {
+  const res = await fetch(`${BASE_URL}api/reports/activity?${new URLSearchParams({ date })}`);
+  if (!res.ok) throw new Error(`Report activity failed (${res.status})`);
+  return res.json();
+}
+
+/** One report's comments (oldest first) and its checked history. */
+export async function fetchReportComments(date, findingId) {
+  const res = await fetch(`${BASE_URL}api/reports/comments?${new URLSearchParams({ date, findingId })}`);
+  if (!res.ok) throw new Error(`Comments failed (${res.status})`);
+  return res.json();
+}
+
+async function postJson(path, body, method = "POST") {
+  const res = await fetch(`${BASE_URL}${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `${path} failed (${res.status})`);
+  return data;
+}
+
+export function addReportComment({ date, findingId, text, by, role, title }) {
+  return postJson("api/reports/comments", { date, findingId, text, by, role, title });
+}
+
+export function deleteReportComment(id, by) {
+  return postJson(`api/reports/comments/${encodeURIComponent(id)}?${new URLSearchParams({ by })}`, { by }, "DELETE");
+}
+
+export function setReportChecked({ date, findingId, checked, by, role, title }) {
+  return postJson("api/reports/check", { date, findingId, checked, by, role, title });
+}
+
 /**
  * Fetches production data for a period (or single day → 3 sections: Daily/Weekly/Monthly).
  * Returns { isSingleDay, sections: { [label]: { Kensa, Press, SRS, Slit } } }

@@ -1,4 +1,4 @@
-import { CATEGORY_META, SEVERITY_META } from "../../utils/dailyReportText";
+import { CATEGORY_META, SEVERITY_META, findingMachines } from "../../utils/dailyReportText";
 
 /** Mini bar chart of the last working days; today's bar is coloured by severity. */
 export function Sparkline({ points, color, height = 36 }) {
@@ -24,7 +24,7 @@ export function Sparkline({ points, color, height = 36 }) {
   );
 }
 
-export default function ReportCard({ finding, text, isJa, checked, onOpen }) {
+export default function ReportCard({ finding, text, isJa, checked, comments = 0, onOpen }) {
   const cat = CATEGORY_META[finding.cat] || CATEGORY_META.data;
   const sev = SEVERITY_META[finding.sev] || SEVERITY_META.info;
   const points = finding.trend?.points || [];
@@ -49,7 +49,7 @@ export default function ReportCard({ finding, text, isJa, checked, onOpen }) {
         </span>
       </span>
 
-      <span className="text-[12px] text-[var(--text-muted)] -mt-1">{finding.facs.join(" · ")}</span>
+      <span className="text-[12px] text-[var(--text-muted)] -mt-1">{finding.facs.join(" · ")}{findingMachines(finding, text.title) ? ` · ${findingMachines(finding, text.title)}` : ""}</span>
       <span className="text-[15px] font-semibold leading-snug text-[var(--text-primary)]">{text.title}</span>
 
       <span className="flex items-baseline gap-2.5 flex-wrap">
@@ -77,14 +77,20 @@ export default function ReportCard({ finding, text, isJa, checked, onOpen }) {
       <span className="dr-clamp-3 text-[13px] leading-relaxed text-[var(--text-secondary)]">{text.text}</span>
 
       <span className="mt-auto flex items-center justify-between w-full pt-1">
-        {checked ? (
-          <span className="freya-badge freya-badge-normal">
-            <span className="material-symbols-outlined" style={{ fontSize: 14 }}>check</span>
-            {isJa ? "確認済" : "Checked"}
-          </span>
-        ) : (
-          <span />
-        )}
+        <span className="flex items-center gap-2">
+          {checked && (
+            <span className="freya-badge freya-badge-normal">
+              <span className="material-symbols-outlined" style={{ fontSize: 14 }}>check</span>
+              {isJa ? "確認済" : "Checked"}
+            </span>
+          )}
+          {comments > 0 && (
+            <span className="flex items-center gap-1 text-[12px] text-[var(--text-muted)]" title={isJa ? "コメント" : "Comments"}>
+              <span className="material-symbols-outlined" style={{ fontSize: 15 }}>chat_bubble</span>
+              {comments}
+            </span>
+          )}
+        </span>
         <span className="flex items-center gap-1 text-[12px] font-semibold text-[var(--freya-blue)]">
           {isJa ? "全画面で開く" : "Open full screen"}
           <span className="material-symbols-outlined" style={{ fontSize: 16 }}>open_in_full</span>

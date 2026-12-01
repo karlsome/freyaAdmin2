@@ -694,6 +694,7 @@ const MachineBadge = memo(function MachineBadge({
   totalNG = 0,
   pausedSince = 0,
   inline = false,
+  ngAlert = null,
 }) {
   const theme = STATUS_THEME[status] || STATUS_THEME.off;
   const callTheme = call?.theme || null;
@@ -705,9 +706,15 @@ const MachineBadge = memo(function MachineBadge({
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); onSelect && onSelect(machineId); }}
-        className={`twin-badge ${selected ? "twin-badge--selected" : ""} ${dim && !call ? "twin-badge--dim" : ""} ${(theme.pulse || call) ? "twin-badge--alert" : ""} ${call ? `twin-badge--calling twin-badge--calling-${call.primaryCall}` : ""}`}
+        className={`twin-badge ${ngAlert ? "twin-badge--ngalert" : ""} ${selected ? "twin-badge--selected" : ""} ${dim && !call && !ngAlert ? "twin-badge--dim" : ""} ${(theme.pulse || call) ? "twin-badge--alert" : ""} ${call ? `twin-badge--calling twin-badge--calling-${call.primaryCall}` : ""}`}
         style={{ "--status": badgeColor }}
       >
+        {/* Live NG at/over the alert rule (3% and 5+ NG) and not acknowledged yet */}
+        {ngAlert && (
+          <span className="twin-badge__ngalert" title={isJa ? "不良率が高い — 確認してください" : "High defect rate — please check"}>
+            ⚠ NG {ngAlert.pct}%
+          </span>
+        )}
         {/* Row 1: Dot + Short Machine Name + Inline Sebanggo + Rank/NG */}
         <span className="twin-badge__title">
           <span className="twin-badge__dot" />
@@ -781,7 +788,17 @@ const MachineBadge = memo(function MachineBadge({
 });
 
 // KUNTAI (MANAS) badge. `inline` renders just the chip (used under the Stop Call monitor card).
-function ManasBadge({ layout, machinesById, liveMachines, callsByMachine, isJa, selectedId, onSelect, inline = false }) {
+// Unacknowledged live NG alert of any of these machines -> { pct, ng } (highest %), else null
+function ngAlertOf(defectsByMachine, ...ids) {
+  let best = null;
+  ids.forEach((id) => {
+    const d = defectsByMachine?.[String(id || "").toUpperCase()];
+    if (d?.alert && (!best || (d.pct || 0) > best.pct)) best = { pct: d.pct, ng: d.ng };
+  });
+  return best;
+}
+
+function ManasBadge({ layout, machinesById, liveMachines, callsByMachine, isJa, selectedId, onSelect, inline = false, defectsByMachine = {} }) {
   const mId = layout.manas.id;
   const m = machinesById[mId];
   const live = liveMachines[mId];
@@ -805,6 +822,7 @@ function ManasBadge({ layout, machinesById, liveMachines, callsByMachine, isJa, 
       sebanggo={m?.hasCycleSensor ? sebanggo : null}
       call={call}
       totalNG={live?.totalNG || 0}
+      ngAlert={ngAlertOf(defectsByMachine, mId)}
       onSelect={onSelect}
       inline={inline}
     />
@@ -939,6 +957,7 @@ function FactoryContents({
   activeCalls = [],
   callsByMachine = {},
   liveMachines = {},
+  defectsByMachine = {},
   kensaToday = null,
   isCallStreamConnected = false,
   onSelectCamera,
@@ -1177,6 +1196,7 @@ function FactoryContents({
               call={call}
               totalNG={live?.totalNG || 0}
               pausedSince={cncPausedSince([live])}
+              ngAlert={ngAlertOf(defectsByMachine, id)}
               onSelect={onSelect}
             />
           );
@@ -1214,6 +1234,7 @@ function FactoryContents({
               call={call}
               totalNG={totalNG}
               pausedSince={cncPausedSince(pairLives)}
+              ngAlert={ngAlertOf(defectsByMachine, p.a, p.b)}
               onSelect={onSelect}
             />
           );
@@ -1222,7 +1243,7 @@ function FactoryContents({
       {/* MANAS / KUNTAI badge. With the Stop Call monitor shown it renders under the monitor card
           (footer prop below) so the monitor never covers it. */}
       {layout.manas && !(showCallMonitor && callMonitor) && (
-        <ManasBadge layout={layout} machinesById={machinesById} liveMachines={liveMachines} callsByMachine={callsByMachine} isJa={isJa} selectedId={selectedId} onSelect={onSelect} />
+        <ManasBadge layout={layout} machinesById={machinesById} liveMachines={liveMachines} callsByMachine={callsByMachine} isJa={isJa} selectedId={selectedId} onSelect={onSelect} defectsByMachine={defectsByMachine} />
       )}
 
       {/* SCNA-PSA Badges */}
@@ -1249,6 +1270,7 @@ function FactoryContents({
             sebanggo={sebanggo}
             call={call}
             totalNG={live?.totalNG || 0}
+            ngAlert={ngAlertOf(defectsByMachine, psa.id)}
             onSelect={onSelect}
           />
         );
@@ -1295,6 +1317,7 @@ function FactoryContents({
             sebanggo={sebanggo}
             call={call}
             totalNG={live?.totalNG || 0}
+            ngAlert={ngAlertOf(defectsByMachine, srs.id)}
             onSelect={onSelect}
           />
         );
@@ -1308,6 +1331,7 @@ function FactoryContents({
           activeCalls={activeCalls}
           machinesById={machinesById}
           liveMachines={liveMachines}
+          defectsByMachine={defectsByMachine}
           callsByMachine={callsByMachine}
           isScna={isScna}
           isConnected={isCallStreamConnected}
@@ -1315,7 +1339,7 @@ function FactoryContents({
           onOpenMonitor={onOpenCallMonitor}
           footer={
             layout.manas ? (
-              <ManasBadge layout={layout} machinesById={machinesById} liveMachines={liveMachines} callsByMachine={callsByMachine} isJa={isJa} selectedId={selectedId} onSelect={onSelect} inline />
+              <ManasBadge layout={layout} machinesById={machinesById} liveMachines={liveMachines} callsByMachine={callsByMachine} isJa={isJa} selectedId={selectedId} onSelect={onSelect} defectsByMachine={defectsByMachine} inline />
             ) : null
           }
           onSelectMachine={onSelect}
@@ -1502,6 +1526,7 @@ export default function FactoryScene({
   activeCalls = [],
   callsByMachine = {},
   liveMachines = {},
+  defectsByMachine = {},
   kensaToday = null,
   isCallStreamConnected = false,
   onSelectCamera,
@@ -1603,6 +1628,7 @@ export default function FactoryScene({
           activeCalls={activeCalls}
           callsByMachine={callsByMachine}
           liveMachines={liveMachines}
+          defectsByMachine={defectsByMachine}
           kensaToday={kensaToday}
           isCallStreamConnected={isCallStreamConnected}
           onSelectCamera={onSelectCamera}

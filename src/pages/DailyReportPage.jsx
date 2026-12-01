@@ -13,7 +13,11 @@ import ReportRecordsModal from "../components/dailyReport/ReportRecordsModal";
 import CalcModal from "../components/dailyReport/CalcModal";
 import TrendDayModal from "../components/dailyReport/TrendDayModal";
 import StopCallDetailModal from "../components/StopCallDetailModal";
-import { fetchDailyReport } from "../services/api";
+import { fetchDailyReport, fetchReportActivity, setReportChecked } from "../services/api";
+import ReportComments from "../components/dailyReport/ReportComments";
+import LiveDefectsSection from "../components/dailyReport/LiveDefectsSection";
+import { useTwinFactories } from "../hooks/useTwinFactories";
+import { currentAdmin } from "../hooks/useLiveDefects";
 import { useLanguage } from "../contexts/LanguageContext";
 import { useRecordModal } from "../hooks/useRecordModal";
 import { announceDailyReportCount, readChecked, writeChecked } from "../hooks/useDailyReportCount";
@@ -110,6 +114,23 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
     clearOpenParam();
   }, [clearOpenParam]);
   const [checked, setChecked] = useState(() => readChecked(date));
+  // Shared on the server: who checked each card + comment counts (this browser's list is only a cache of it)
+  const [activity, setActivity] = useState({});
+  const loadActivity = useCallback(() => fetchReportActivity(date)
+    .then((r) => {
+      const findingsAct = r.findings || {};
+      setActivity(findingsAct);
+      const next = new Set(Object.entries(findingsAct).filter(([, a]) => a.check?.checked).map(([id]) => id));
+      setChecked(next);
+      writeChecked(date, next);
+    })
+    .catch(() => { /* server unreachable: keep this browser's marks */ }), [date]);
+  useEffect(() => {
+    loadActivity();
+    const timer = setInterval(loadActivity, 60 * 1000);
+    return () => clearInterval(timer);
+  }, [loadActivity]);
+  const twinFactories = useTwinFactories();
   const { modalRecord, modalProcess, openRecord, closeRecord } = useRecordModal();
   const [leaderView, setLeaderView] = useState(null); // { name, factory }
   const [bypassView, setBypassView] = useState(null); // checklistBypassDB doc
@@ -269,10 +290,16 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
   };
   const toggleCheck = (id) => {
     const next = new Set(checked);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
+    const nowChecked = !next.has(id);
+    if (nowChecked) next.add(id);
+    else next.delete(id);
     setChecked(next);
     writeChecked(date, next);
+    const who = currentAdmin();
+    setActivity((a) => ({ ...a, [id]: { comments: a[id]?.comments || 0, check: { checked: nowChecked, by: who.by, at: new Date().toISOString() } } }));
+    setReportChecked({ date, findingId: id, checked: nowChecked, by: who.by, role: who.role, title: texts.get(id)?.title || "" })
+      .then(loadActivity)
+      .catch(() => { /* kept locally; the next refresh shows the server state */ });
   };
 
   return (
@@ -348,6 +375,16 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
               setFactory(k);
               setCategory("all");
             }} />
+
+          {date === today && (
+            <LiveDefectsSection
+              factories={(activeFactory === "All"
+                ? [...new Set([...factories, ...twinFactories.map((f) => f.factory)])]
+                : [activeFactory]).filter(Boolean)}
+              date={date}
+              isJa={isJa}
+            />
+          )}
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
             {loading && !report
@@ -447,6 +484,7 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
                       text={texts.get(f.id)}
                       isJa={isJa}
                       checked={checked.has(f.id)}
+                      comments={activity[f.id]?.comments || 0}
                       onOpen={() => openCard(f.id)}
                     />
                   ))}
@@ -467,6 +505,8 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
           isDark={isDark}
           date={longDate(date, isJa)}
           checked={checked.has(openFinding.id)}
+          checkInfo={activity[openFinding.id]?.check || null}
+          comments={<ReportComments date={date} findingId={openFinding.id} title={texts.get(openFinding.id)?.title || ""} isJa={isJa} onChanged={loadActivity} />}
           onToggleCheck={() => toggleCheck(openFinding.id)}
           onClose={closeDetail}
           onOpenRecord={(r) => openRecord(r)}

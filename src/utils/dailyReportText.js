@@ -128,6 +128,29 @@ function list(items, isJa) {
 /**
  * Returns { title, text, check, big, normal, trendLabel, compareTitle } for a finding.
  */
+/**
+ * Machine name(s) a finding is about (from its params: machine, worst/first.machine, places/parts[].machine),
+ * leaving out names its title already shows. "" when none. Up to 3, then "+n".
+ */
+export function findingMachines(f, title = "") {
+  const found = [];
+  const add = (v) => {
+    String(v || "").split(",").map((x) => x.trim()).filter(Boolean).forEach((m) => { if (!found.includes(m)) found.push(m); });
+  };
+  const scan = (o, depth) => {
+    if (!o || typeof o !== "object" || depth > 2) return;
+    if (Array.isArray(o)) { o.forEach((x) => scan(x, depth + 1)); return; }
+    Object.entries(o).forEach(([k, v]) => {
+      if ((k === "machine" || k === "設備") && typeof v === "string") add(v);
+      else if (v && typeof v === "object") scan(v, depth + 1);
+    });
+  };
+  scan(f?.params, 0);
+  const list = found.filter((m) => !String(title).includes(m));
+  if (!list.length) return "";
+  return list.length > 3 ? `${list.slice(0, 3).join(", ")} +${list.length - 3}` : list.join(", ");
+}
+
 export function describeFinding(f, isJa) {
   const p = f.params || {};
   const L = (en, ja) => (isJa ? ja : en);

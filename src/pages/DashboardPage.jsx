@@ -13,6 +13,7 @@ import { getFactory3DLayout, has3DLayout, machineIdsFor, normalizeFactoryMachine
 import { SCNA_KENSA_IDS } from "../data/factoryLayouts/scna";
 import { useSelectedFactory, useTwinFactories } from "../hooks/useTwinFactories";
 import { useAlertChime } from "../hooks/useAlertChime";
+import { useLiveDefects } from "../hooks/useLiveDefects";
 import FactoryPicker from "../components/panels/FactoryPicker";
 import { STATUS_ORDER, STATUS_THEME, effectiveStatus, formatNumber } from "../components/twin/twinTheme";
 import { applyDemo, isDemoMode } from "../components/twin/twinDemo";
@@ -83,6 +84,8 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
   const demo = isDemoMode();
   const data = useMemo(() => (demo ? applyDemo(liveData, factory) : liveData), [demo, liveData, factory]);
   const has3D = has3DLayout(factory);
+  // Live NG per machine + the defects behind it (3D NG alert at 3% / 5 NG, drawer Defects card)
+  const liveDefects = useLiveDefects(demo ? null : factory, data?.productionDate);
 
   const { mode, slots, allSlots, setMode, setSlotWidget, applySlots, resetMode } = useDashboardLayout(factory);
   const { modalRecord, modalProcess, openRecord, closeRecord } = useRecordModal();
@@ -250,6 +253,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             units={units}
             hasSensors={Boolean(data?.hasCycleSensors)}
             kensaToday={data?.kensaToday || null}
+            defectsByMachine={liveDefects.byMachine}
             onOpenCamera={(streamId) => openCamera(factory, streamId)}
           />
         );
@@ -421,6 +425,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             factory={factory}
             productionDate={data?.productionDate}
             refreshKey={lastRefresh ? +new Date(lastRefresh) : 0}
+            liveDefects={liveDefects}
             onClose={() => setSelectedId(null)}
             onCamera={() => openCamera()}
             onDetails={() => navigate("/factoryStatus")}
