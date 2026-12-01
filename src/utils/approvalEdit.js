@@ -229,6 +229,8 @@ export function buildApprovalEditSections(draft = {}, collectionName) {
 
   if (collectionName === "pressDB" || collectionName === "slitDB") {
     PRESS_COUNTER_FIELDS.forEach((field) => addFieldItem(quantityItems, processedKeys, draft, field, field, "integer"));
+    // Dynamic defect list (不良管理): Defects: [{ id, jp, en, count }]
+    if (Array.isArray(draft.Defects)) addStructuredItem(quantityItems, processedKeys, draft, "Defects", "不良内訳");
     if (draft["工場"] === "肥田瀬") {
       addFieldItem(quantityItems, processedKeys, draft, "非不良廃棄", "非不良廃棄", "integer");
       addStructuredItem(quantityItems, processedKeys, draft, "非不良廃棄_詳細", "非不良廃棄 詳細");
@@ -334,6 +336,10 @@ export function computeApprovalDerivedFields(draft = {}, collectionName) {
     draft.SRS_Total_NG = ngTotal;
   } else {
     ngTotal = PRESS_COUNTER_FIELDS.reduce((sum, key) => sum + normalizeInteger(draft[key]), 0);
+    // New records keep their defects in Defects[] (dynamic list) instead of the fixed fields above
+    if (Array.isArray(draft.Defects)) {
+      ngTotal += draft.Defects.reduce((sum, item) => sum + normalizeInteger(item?.count), 0);
+    }
     draft.Total_NG = ngTotal;
   }
 

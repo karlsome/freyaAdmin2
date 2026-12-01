@@ -6,6 +6,10 @@ import { useLanguage } from "../contexts/LanguageContext";
 import MaterialDetailModal from "./MaterialDetailModal";
 import MasterProductEditModal from "./MasterProductEditModal";
 import SensorDevicePhotoPreviewModal from "./SensorDevicePhotoPreviewModal";
+import { BladeInfoModal } from "./BladesWorkspace";
+import MasterNcProgramsSection from "./MasterNcProgramsSection";
+import MasterLabelTemplateSection from "./MasterLabelTemplateSection";
+import useEscapeClose from "../hooks/useEscapeClose";
 
 export default function MasterProductDetailModal({
   record,
@@ -15,13 +19,20 @@ export default function MasterProductDetailModal({
   onClose,
   onSave,
   onUploadImage,
+  // readOnly: a peek from another screen (no Edit / upload). layered: opened on top of another modal (record details).
+  readOnly = false,
+  layered = false,
 }) {
+  // Escape closes the top-most modal
+  useEscapeClose(onClose, Boolean(open && record));
   const { t, language } = useLanguage();
   const isJa = language === "ja";
   const navigate = useNavigate();
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [previewImage, setPreviewImage] = useState(null);
   const [bomNotFoundHinban, setBomNotFoundHinban] = useState(null);
+  // Escape closes the top-most modal
+  useEscapeClose(() => setBomNotFoundHinban(null), Boolean(bomNotFoundHinban));
   const [isCheckingBom, setIsCheckingBom] = useState(false);
   const fileInputRef = useRef(null);
 
@@ -117,6 +128,7 @@ export default function MasterProductDetailModal({
   }, [open, record, rawMaterialBackNo, rawMaterialHinban]);
 
   const [bladeInfo, setBladeInfo] = useState(null);
+  const [bladeModalOpen, setBladeModalOpen] = useState(false);
 
   useEffect(() => {
     if (open && record?.["刃物"]) {
@@ -129,6 +141,7 @@ export default function MasterProductDetailModal({
     } else {
       setBladeInfo(null);
     }
+    setBladeModalOpen(false);
   }, [open, record]);
 
   if (!open || !record) return null;
@@ -153,7 +166,7 @@ export default function MasterProductDetailModal({
   return (
     <>
       {createPortal(
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-[fadeIn_0.15s_ease-out]">
+        <div className={`fixed inset-0 ${layered ? "z-[10050]" : "z-[100]"} flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-[fadeIn_0.15s_ease-out]`}>
           <div
             className="bg-surface border border-outline-variant/30 rounded-2xl shadow-2xl w-full max-w-5xl overflow-hidden flex flex-col max-h-[90vh]"
             onClick={(e) => e.stopPropagation()}
@@ -185,9 +198,9 @@ export default function MasterProductDetailModal({
                 <h2 className="text-xl md:text-2xl font-bold text-on-surface tracking-tight">
                   {record["品番"]}
                 </h2>
-                <p className="text-xs md:text-sm text-outline mt-0.5">
-                  {record["モデル"] && <span className="font-semibold text-on-surface/80 mr-1.5">{record["モデル"]}</span>}
-                  {record["背番号"] && <span className="text-primary font-mono font-bold mr-2">[{record["背番号"]}]</span>}
+                <p className="text-sm md:text-base text-outline mt-1 flex flex-wrap items-baseline gap-x-2">
+                  {record["モデル"] && <span className="font-semibold text-on-surface/80">{record["モデル"]}</span>}
+                  {record["背番号"] && <span className="text-primary font-mono font-bold text-base md:text-lg">[{record["背番号"]}]</span>}
                   {record["品名"] && <span>{record["品名"]}</span>}
                 </p>
               </div>
@@ -217,13 +230,13 @@ export default function MasterProductDetailModal({
             <div className="p-5 md:p-6 overflow-y-auto flex-1 flex flex-col gap-6">
 
               {/* Product Image Banner */}
-              <div className="relative overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-variant/15 flex flex-col items-center justify-center min-h-[160px] max-h-[260px] p-3 group">
+              <div className="relative shrink-0 overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-variant/15 flex flex-col items-center justify-center min-h-[160px] p-3 group">
                 {record.imageURL ? (
-                  <div className="relative w-full h-full flex items-center justify-center">
+                  <div className="relative w-full min-w-0 flex items-center justify-center">
                     <img
                       src={record.imageURL}
                       alt={record["品番"]}
-                      className="max-h-[220px] object-contain rounded-xl cursor-zoom-in shadow-sm hover:scale-[1.02] transition-transform duration-200"
+                      className="block w-auto h-auto max-w-full max-h-[200px] object-contain rounded-xl cursor-zoom-in shadow-sm hover:scale-[1.02] transition-transform duration-200"
                       onClick={() =>
                         setPreviewImage({
                           displayName: record["品番"] || "Product Image",
@@ -377,7 +390,18 @@ export default function MasterProductDetailModal({
                     return null;
                   })()}
 
-                  <div className="flex flex-col bg-surface-variant/15 border border-outline-variant/25 rounded-xl p-3 min-w-0">
+                  <div
+                    className={`flex flex-col bg-surface-variant/15 border border-outline-variant/25 rounded-xl p-3 min-w-0 ${
+                      bladeInfo ? "cursor-pointer text-left transition hover:border-[var(--freya-blue)]/50 hover:bg-[var(--freya-blue)]/5" : ""
+                    }`}
+                    {...(bladeInfo ? {
+                      role: "button",
+                      tabIndex: 0,
+                      title: isJa ? "刃物情報を表示" : "View blade info",
+                      onClick: () => setBladeModalOpen(true),
+                      onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setBladeModalOpen(true); } },
+                    } : {})}
+                  >
                     <span className="text-[10px] font-semibold text-outline uppercase">{isJa ? "刃物" : "Cutter / Tooling"}</span>
                     <div className="flex items-center gap-2 mt-0.5 min-w-0">
                       {bladeInfo?.imageURL && (
@@ -387,7 +411,10 @@ export default function MasterProductDetailModal({
                           className="w-5 h-5 object-contain rounded border border-outline-variant/30 bg-surface shrink-0"
                         />
                       )}
-                      <span className="font-medium text-sm text-on-surface truncate">{renderValue(record["刃物"])}</span>
+                      <span className={`font-medium text-sm truncate ${bladeInfo ? "text-[var(--freya-blue)]" : "text-on-surface"}`}>{renderValue(record["刃物"])}</span>
+                      {bladeInfo && (
+                        <span className="material-symbols-outlined ml-auto shrink-0 text-[var(--text-muted)]" style={{ fontSize: 16 }}>open_in_new</span>
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-col bg-surface-variant/15 border border-outline-variant/25 rounded-xl p-3 min-w-0">
@@ -703,6 +730,12 @@ export default function MasterProductDetailModal({
                 </div>
               </div>
 
+              {/* NC programs for the AOL cutters (non-SCNA items; SCNA has its own NC programs tab) */}
+              {record["工場"] !== "SCNA" && record["背番号"] && <MasterNcProgramsSection record={record} onLeave={onClose} />}
+
+              {/* Label template printed by the 小瀬 tablet print button (SCNA uses its own label designer) */}
+              {record["工場"] !== "SCNA" && <MasterLabelTemplateSection key={record?._id?.$oid ?? record?._id} record={record} readOnly={readOnly} />}
+
               {/* 5. Remarks */}
               {record["備考"] && (
                 <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4">
@@ -719,6 +752,15 @@ export default function MasterProductDetailModal({
             <div className="flex items-center justify-between p-4 border-t border-outline-variant/30 bg-surface-variant/10 text-xs text-outline">
               <span>{isJa ? "表示専用モード" : "Read-only mode."}</span>
               <div className="flex items-center gap-2">
+                {readOnly ? (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="rounded-xl border border-outline-variant/50 px-5 py-2 text-xs font-bold text-on-surface hover:bg-surface-variant/40 transition-all cursor-pointer"
+                  >
+                    {isJa ? "閉じる" : "Close"}
+                  </button>
+                ) : (
                 <button
                   type="button"
                   onClick={() => setEditModalOpen(true)}
@@ -726,6 +768,7 @@ export default function MasterProductDetailModal({
                 >
                   {isJa ? "レコードを編集" : "Edit Record"}
                 </button>
+                )}
               </div>
             </div>
           </div>
@@ -734,7 +777,7 @@ export default function MasterProductDetailModal({
       )}
 
       {/* Dedicated Edit Modal */}
-      {editModalOpen && (
+      {editModalOpen && !readOnly && (
         <MasterProductEditModal
           open={editModalOpen}
           record={{
@@ -757,9 +800,15 @@ export default function MasterProductDetailModal({
       {/* Linked Material Detail Modal (nested popup) */}
       {activeMaterialModal && (
         <MaterialDetailModal
+          raised={layered}
           modalData={activeMaterialModal}
           onClose={() => setActiveMaterialModal(null)}
         />
+      )}
+
+      {/* Blade info popup (from Cutter / Tooling) */}
+      {bladeModalOpen && bladeInfo && (
+        <BladeInfoModal blade={bladeInfo} onClose={() => setBladeModalOpen(false)} zIndex={layered ? "z-[10060]" : "z-[110]"} />
       )}
 
       {/* Photo Preview Lightbox */}
@@ -767,13 +816,14 @@ export default function MasterProductDetailModal({
         <SensorDevicePhotoPreviewModal
           preview={previewImage}
           onClose={() => setPreviewImage(null)}
+          zIndex={layered ? "z-[10070]" : "z-[9999]"}
         />
       )}
 
       {/* BOM Not Found Confirmation Modal */}
       {bomNotFoundHinban && createPortal(
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-[fadeIn_0.15s_ease-out]"
+          className={`fixed inset-0 ${layered ? "z-[10070]" : "z-[9999]"} flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-[fadeIn_0.15s_ease-out]`}
           onClick={() => setBomNotFoundHinban(null)}
         >
           <div

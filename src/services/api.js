@@ -240,6 +240,16 @@ export async function uploadEquipmentEventImage({ file, base64, factoryName, equ
   return _postJson("api/upload-equipment-event-image", { base64, factoryName, equipmentName, username });
 }
 
+// ─── Blades (Sasaki_Coating_MasterDB → NCBladeDB) ──────────────────────────────
+export async function fetchBladeRecords() {
+  return query("Sasaki_Coating_MasterDB", "NCBladeDB", {}, { sort: { name: 1 } });
+}
+
+// Reuses the equipment upload route (same Firebase bucket); files land under equipmentEvents/blades/<name>/.
+export async function uploadBladeImage({ base64, bladeName, username }) {
+  return uploadEquipmentEventImage({ base64, factoryName: "blades", equipmentName: bladeName || "blade", username });
+}
+
 export async function deleteEquipmentEventImage(imageURL) {
   return _postJson("api/delete-equipment-event-image", { imageURL });
 }
@@ -1046,6 +1056,92 @@ export async function fetchStopCallSummary({ dateFrom, dateTo, factory } = {}) {
 }
 
 /**
+ * Daily report: findings for one day vs each item's 30-day normal.
+ * date = "YYYY-MM-DD" (server defaults to yesterday, JST). refresh skips the 5-min server cache.
+ */
+export async function fetchDailyReport(date, { refresh = false } = {}) {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  if (refresh) params.set("refresh", "1");
+  const res = await fetch(`${BASE_URL}api/reports/daily?${params}`);
+  if (!res.ok) throw new Error(`Daily report failed (${res.status})`);
+  return res.json();
+}
+
+/** Records behind a Daily Report people/approvals row: { worker } (30 days) or { factory, proc } (that day). */
+export async function fetchReportRecords(date, { worker, factory, proc } = {}) {
+  const params = new URLSearchParams({ date });
+  if (worker) params.set("worker", worker);
+  if (factory) params.set("factory", factory);
+  if (proc) params.set("proc", proc);
+  const res = await fetch(`${BASE_URL}api/reports/records?${params}`);
+  if (!res.ok) throw new Error(`Report records failed (${res.status})`);
+  return res.json();
+}
+
+/** The records / calls behind one bar of a Daily Report card's trend chart. */
+export async function fetchTrendDay(date, id, day) {
+  const params = new URLSearchParams({ date, id, day });
+  const res = await fetch(`${BASE_URL}api/reports/daily/trend-day?${params}`);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Trend day failed (${res.status})`);
+  return body;
+}
+
+/** One page of compact findings for the bell popup (15 at a time). */
+export async function fetchDailyReportList(date, { offset = 0, limit = 15, exclude = [] } = {}) {
+  const params = new URLSearchParams({ list: "1", offset: String(offset), limit: String(limit) });
+  if (date) params.set("date", date);
+  if (exclude.length) params.set("exclude", exclude.join(","));
+  const res = await fetch(`${BASE_URL}api/reports/daily?${params}`);
+  if (!res.ok) throw new Error(`Daily report list failed (${res.status})`);
+  return res.json();
+}
+
+/** Just the finding count for a day (top-bar bell). */
+export async function fetchDailyReportSummary(date, exclude = []) {
+  const params = new URLSearchParams({ summary: "1" });
+  if (date) params.set("date", date);
+  if (exclude.length) params.set("exclude", exclude.join(","));
+  const res = await fetch(`${BASE_URL}api/reports/daily?${params}`);
+  if (!res.ok) throw new Error(`Daily report summary failed (${res.status})`);
+  return res.json();
+}
+
+/** Who checked which report + comment counts for a day: { findings: { [id]: { comments, check: { checked, by, at } | null } } } */
+export async function fetchReportActivity(date) {
+  const res = await fetch(`${BASE_URL}api/reports/activity?${new URLSearchParams({ date })}`);
+  if (!res.ok) throw new Error(`Report activity failed (${res.status})`);
+  return res.json();
+}
+
+/** One report's comments (oldest first) and its checked history. */
+export async function fetchReportComments(date, findingId) {
+  const res = await fetch(`${BASE_URL}api/reports/comments?${new URLSearchParams({ date, findingId })}`);
+  if (!res.ok) throw new Error(`Comments failed (${res.status})`);
+  return res.json();
+}
+
+async function postJson(path, body, method = "POST") {
+  const res = await fetch(`${BASE_URL}${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `${path} failed (${res.status})`);
+  return data;
+}
+
+export function addReportComment({ date, findingId, text, by, role, title }) {
+  return postJson("api/reports/comments", { date, findingId, text, by, role, title });
+}
+
+export function deleteReportComment(id, by) {
+  return postJson(`api/reports/comments/${encodeURIComponent(id)}?${new URLSearchParams({ by })}`, { by }, "DELETE");
+}
+
+export function setReportChecked({ date, findingId, checked, by, role, title }) {
+  return postJson("api/reports/check", { date, findingId, checked, by, role, title });
+}
+
+/**
  * Fetches production data for a period (or single day → 3 sections: Daily/Weekly/Monthly).
  * Returns { isSingleDay, sections: { [label]: { Kensa, Press, SRS, Slit } } }
  */
@@ -1213,6 +1309,9 @@ export function getMasterCollectionConfig(tabKey = "masterDB") {
   }
   if (tabKey === "equipmentHistoryDB") {
     return { collectionName: "equipmentHistoryDB", baseQuery: {} };
+  }
+  if (tabKey === "ncBladeDB") {
+    return { collectionName: "NCBladeDB", baseQuery: {} };
   }
   return { collectionName: "masterDB", baseQuery: {} };
 }
@@ -1720,6 +1819,54 @@ export async function saveDefectDefinition({ model, counters, countersEn, userna
     counters_en: countersEn,
     username,
   });
+}
+
+// ─── 不良管理: defect master + per-process lists + per-model differences ─────
+export async function fetchDefectCatalog() {
+  const result = await _getJson("defectCatalog");
+  return Array.isArray(result) ? result : [];
+}
+
+// action: "create" | "update" | "delete" | "restore"
+export async function saveDefectCatalogItem({ action, id, jp, en, username }) {
+  return _postJson("defectCatalog", { action, id, jp, en, username });
+}
+
+// Base lists: [{ process, items: [id], updatedAt, updatedBy }]
+export async function fetchProcessDefectDefinitions() {
+  const result = await _getJson("processDefectDefinitions");
+  return Array.isArray(result) ? result : [];
+}
+
+export async function saveProcessDefectDefinition({ process, items, username }) {
+  return _postJson("processDefectDefinitions", { process, items, username });
+}
+
+// Per-model differences: [{ process, model, hidden: [id], extras: [id], updatedAt, updatedBy }]
+export async function fetchModelDefectOverrides(process = "") {
+  const query = process ? `?${new URLSearchParams({ process }).toString()}` : "";
+  const result = await _getJson(`modelDefectOverrides${query}`);
+  return Array.isArray(result) ? result : [];
+}
+
+export async function saveModelDefectOverride({ process, model, sources, hidden, extras, username }) {
+  return _postJson("modelDefectOverrides", { process, model, sources, hidden, extras, username });
+}
+
+// Defect sets (不良セット): named groups of master defects, shared across processes
+export async function fetchDefectSets() {
+  const result = await _getJson("defectSets");
+  return Array.isArray(result) ? result : [];
+}
+
+// action: "create" | "update" | "delete" (delete is refused while models use the set)
+export async function saveDefectSet({ action, id, name, items, username }) {
+  return _postJson("defectSets", { action, id, name, items, username });
+}
+
+// Remove a set from some models ({ process, model } targets) or from all of them
+export async function detachDefectSet({ setId, targets, all, username }) {
+  return _postJson("defectSets/detach", { setId, targets, all, username });
 }
 
 export async function fetchFuryoModelProducts(model) {

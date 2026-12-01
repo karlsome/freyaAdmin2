@@ -252,6 +252,38 @@ export function reorderVideoManualSteps(projectId, order) {
   return jsonRequest(`api/video-manuals-studio/projects/${projectId}/steps/order`, "PUT", { order });
 }
 
+// "Create steps from video": appends ready-made steps ({ title, edit, assetSourceMap, subtitles }) in one save.
+export function bulkCreateVideoManualSteps(projectId, steps) {
+  return jsonRequest(`api/video-manuals-studio/projects/${projectId}/steps/bulk`, "POST", { steps });
+}
+
+// Auto steps draft of the current user for this project (MongoDB), so a reload can continue where it left off.
+// GET -> { draft: { file, asset, audioHash, cuts, updatedAt } | null, transcript: { text, words } | null }
+export function fetchVideoManualAutoStepsDraft(projectId) {
+  return request(`api/video-manuals-studio/projects/${projectId}/auto-steps-draft`);
+}
+
+// Merges the given fields ({ file, asset, audioHash, cuts }) into the draft.
+export function saveVideoManualAutoStepsDraft(projectId, fields) {
+  return jsonRequest(`api/video-manuals-studio/projects/${projectId}/auto-steps-draft`, "PUT", fields);
+}
+
+// Deletes the draft; recycleAsset also moves its uploaded video to the recycle bin when no step uses it.
+export function deleteVideoManualAutoStepsDraft(projectId, { recycleAsset = false } = {}) {
+  return request(`api/video-manuals-studio/projects/${projectId}/auto-steps-draft${recycleAsset ? "?recycleAsset=1" : ""}`, { method: "DELETE" });
+}
+
+// Sends the voice track (small MP3 extracted in the browser) for speech-to-text.
+// Returns { text, words: [{ word, start, end }], audioHash, cached } with times in seconds.
+// The server caches by audio hash, so sending the same audio again does not call Gemini again.
+export function transcribeVideoManualAudio(projectId, audioFile) {
+  return request(`api/video-manuals-studio/projects/${projectId}/transcribe`, {
+    method: "POST",
+    headers: { "Content-Type": audioFile.type || "audio/mpeg" },
+    body: audioFile,
+  });
+}
+
 export function convertVideoManualProjectToSteps(projectId, { title } = {}) {
   return jsonRequest(`api/video-manuals-studio/projects/${projectId}/convert-to-steps`, "POST", { title });
 }

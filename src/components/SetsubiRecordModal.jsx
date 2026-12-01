@@ -19,7 +19,7 @@ function buildInitialDraft(record) {
       name: "", 工場: "", installationDate: "", imageURL: "",
       model: "", size: "", serialNo: "", manufactureDate: "",
       voltage: "", manufacturer: "", contactVia: "",
-      noOfHead: "", tableLength: "",
+      noOfHead: "", tableLength: "", machineType: "", labelPrinterIP: "",
     };
   }
   return {
@@ -36,10 +36,17 @@ function buildInitialDraft(record) {
     contactVia: record.contactVia || "",
     noOfHead: record.noOfHead != null ? String(record.noOfHead) : "",
     tableLength: record.tableLength != null ? String(record.tableLength) : "",
+    machineType: String(record.machineType || "").toUpperCase() === "CNC" ? "CNC" : "",
+    labelPrinterIP: record.labelPrinterIP || "",
   };
 }
 
 const FORM_ID = "setsubi-record-form";
+
+export function isValidIPv4(v) {
+  const s = String(v || "").trim();
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(s) && s.split(".").every((n) => Number(n) <= 255);
+}
 
 const inputCls =
   "w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--freya-blue)] focus:ring-1 focus:ring-[var(--freya-blue)]";
@@ -259,6 +266,35 @@ export default function SetsubiRecordModal({
               />
             </FormField>
           </div>
+
+          {/* Read by the DCP interactive tablet: CNC = send to machine + blade check; anything else = press
+              (トムソンボード scan at Step 3, release paper check only). Not set = press. */}
+          <FormField label={isJa ? "機械タイプ" : "Machine type"} variant="form">
+            <select
+              value={draft.machineType}
+              onChange={(e) => set("machineType", e.target.value)}
+              className={inputCls}
+            >
+              <option value="">{isJa ? "プレス (CNC以外)" : "Press (not CNC)"}</option>
+              <option value="CNC">CNC</option>
+            </select>
+          </FormField>
+
+          {/* Read by the 小瀬 DCP interactive tablet: Brother label printer of this machine, used when the tablet's
+              own ⚙ Settings has none. Printed through the machine's miniPC (ioT/brotherPrinterSend.py). */}
+          <FormField label={isJa ? "ラベルプリンターIP (ブラザー)" : "Label printer IP (Brother)"} variant="form">
+            <input
+              type="text"
+              inputMode="decimal"
+              value={draft.labelPrinterIP}
+              onChange={(e) => set("labelPrinterIP", e.target.value.trim())}
+              placeholder={isJa ? "例: 192.168.0.153 (空欄 = タブレットの設定のみ)" : "e.g. 192.168.0.153 (empty = tablet setting only)"}
+              className={inputCls}
+            />
+            {draft.labelPrinterIP && !isValidIPv4(draft.labelPrinterIP) && (
+              <p className="mt-1 text-[11px] text-[var(--semantic-error)]">{isJa ? "IPアドレスの形式が正しくありません" : "Not a valid IP address"}</p>
+            )}
+          </FormField>
 
           <div className="grid grid-cols-2 gap-3">
             <FormField label={isJa ? "ヘッド数" : "Number of Heads"} variant="form">

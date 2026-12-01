@@ -4,15 +4,22 @@ import { useNavigate } from 'react-router-dom';
 import { query } from "../services/api";
 import { useLanguage } from '../contexts/LanguageContext';
 import SensorDevicePhotoPreviewModal from './SensorDevicePhotoPreviewModal';
+import useEscapeClose from "../hooks/useEscapeClose";
 
-export default function MaterialDetailModal({ modalData, onClose }) {
+export default function MaterialDetailModal({ modalData, onClose, raised = false }) {
+  // Escape closes the top-most modal
+  useEscapeClose(onClose, Boolean(modalData));
   const { t, language } = useLanguage();
   const navigate = useNavigate();
   const [nestedMaterialData, setNestedMaterialData] = useState(null);
+  // Escape closes the top-most modal
+  useEscapeClose(() => setNestedMaterialData(null), Boolean(nestedMaterialData));
   const [loadingNested, setLoadingNested] = useState(false);
   const [bomData, setBomData] = useState(modalData?.['BOM'] || null);
   const [previewImage, setPreviewImage] = useState(null);
   const [bomNotFoundHinban, setBomNotFoundHinban] = useState(null);
+  // Escape closes the top-most modal
+  useEscapeClose(() => setBomNotFoundHinban(null), Boolean(bomNotFoundHinban));
 
   const mainImageUrl = modalData?.['品目マスタ']?.['imageURL'] || modalData?.['imageURL'] || modalData?.imageURL;
 
@@ -76,7 +83,7 @@ export default function MaterialDetailModal({ modalData, onClose }) {
   return (
     <>
       {createPortal(
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div className={`fixed inset-0 ${raised ? "z-[10060]" : "z-[110]"} flex items-center justify-center bg-black/50 backdrop-blur-sm p-4`}>
           <div className="bg-[var(--surface-raised)] border border-[var(--border)] rounded-[12px] shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]">
             <div className="flex items-center justify-between p-5 border-b border-[var(--border)] bg-[var(--surface)]">
               <div>
@@ -352,7 +359,7 @@ export default function MaterialDetailModal({ modalData, onClose }) {
         const bomEntry = bomData?.find(b => b['工程コード'] === 1010);
         
         return createPortal(
-          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onClick={() => setNestedMaterialData(null)}>
+          <div className={`fixed inset-0 ${raised ? "z-[10065]" : "z-[120]"} flex items-center justify-center bg-black/50 backdrop-blur-sm p-4`} onClick={() => setNestedMaterialData(null)}>
             <div className="bg-[var(--surface-raised)] border border-[var(--border)] rounded-[12px] shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[85vh] animate-[fadeIn_0.15s_ease-out]" onClick={e => e.stopPropagation()}>
               {/* Header */}
               <div className="flex items-center justify-between p-5 border-b border-[var(--border)] bg-[var(--surface)]">
@@ -541,7 +548,7 @@ export default function MaterialDetailModal({ modalData, onClose }) {
       {/* BOM Not Found Confirmation Modal */}
       {bomNotFoundHinban && createPortal(
         <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-[fadeIn_0.15s_ease-out]"
+          className={`fixed inset-0 ${raised ? "z-[10070]" : "z-[9999]"} flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-[fadeIn_0.15s_ease-out]`}
           onClick={() => setBomNotFoundHinban(null)}
         >
           <div

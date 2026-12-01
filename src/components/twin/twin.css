@@ -2353,3 +2353,168 @@ html:not(.dark) .twin-edit-toast {
 .twin-run-card__spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; opacity: .7; animation: twin-run-spin .8s linear infinite; }
 @keyframes twin-run-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .twin-run-card__spinner { animation-duration: 2.4s; } }
+
+/* ── Stop Call Breakdown (machine drawer) ── */
+.twin-timeline-pill--button {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.twin-timeline-pill--button:hover:not(:disabled) { background: rgba(239, 68, 68, 0.24); }
+.twin-timeline-pill--button:disabled { cursor: default; }
+.twin-timeline-pill--button .material-symbols-outlined { font-size: 12px; margin-left: -1px; }
+.twin-drawer__badge--alert {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.14);
+}
+.twin-stops-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.twin-stop-card {
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  border-left: 3px solid var(--stop, #ef4444);
+  background: color-mix(in srgb, var(--surface, #0f172a) 60%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.twin-stop-card--open {
+  border-color: var(--stop, #ef4444);
+  background: color-mix(in srgb, var(--stop, #ef4444) 9%, transparent);
+}
+.twin-stop-card__top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.twin-stop-card__type {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--stop, #ef4444);
+  white-space: nowrap;
+}
+.twin-stop-card__type .material-symbols-outlined { font-size: 13px; }
+.twin-stop-card__sebanggo {
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #fff;
+  background: var(--freya-blue, #2563eb);
+}
+.twin-stop-card__time {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted, #94a3b8);
+  white-space: nowrap;
+}
+.twin-stop-card__time b { color: var(--text-primary, #f8fafc); font-weight: 800; }
+.twin-stop-card__people {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-primary, #f8fafc);
+}
+.twin-stop-card__people > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.twin-stop-card__people .material-symbols-outlined { font-size: 12px; color: var(--text-muted, #94a3b8); }
+.twin-stop-card__people em {
+  min-width: 28px;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-muted, #94a3b8);
+}
+
+/* ── Live NG alert (>= 3% and 5+ NG, not acknowledged): red pulsing badge + floating ⚠ tag ── */
+.twin-badge--ngalert {
+  --status: #dc2626 !important;
+  border-color: #dc2626 !important;
+  animation: twin-badge-ngalert 1.1s ease-in-out infinite;
+  position: relative;
+  overflow: visible;
+}
+@keyframes twin-badge-ngalert {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.65), 0 4px 12px -4px rgba(220, 38, 38, 0.6); }
+  50% { box-shadow: 0 0 0 7px rgba(220, 38, 38, 0), 0 6px 18px -2px rgba(220, 38, 38, 0.8); }
+}
+.twin-badge__ngalert {
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.55);
+  animation: twin-ngalert-bob 1.1s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes twin-ngalert-bob {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  50% { transform: translateX(-50%) translateY(-2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .twin-badge--ngalert, .twin-badge__ngalert { animation: none; }
+}
+
+/* ── Live defects card (machine drawer + Daily Report "right now") ── */
+.twin-defects--alert { border-color: rgba(220, 38, 38, 0.55); background: rgba(220, 38, 38, 0.06); }
+.twin-defects__pill {
+  padding: 1.5px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 800;
+  color: #b45309; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.35);
+}
+.twin-defects__pill--over { color: #fff; background: #dc2626; border-color: #dc2626; }
+.twin-defects__machines { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; opacity: 0.85; }
+.twin-defects__alert {
+  display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 9px;
+  background: #dc2626; color: #fff; font-size: 11.5px; line-height: 1.35;
+}
+.twin-defects__alert > .material-symbols-outlined { font-size: 20px; }
+.twin-defects__ack {
+  flex-shrink: 0; padding: 5px 10px; border-radius: 8px; border: 0; cursor: pointer;
+  background: #fff; color: #b91c1c; font-weight: 800; font-size: 11.5px;
+}
+.twin-defects__ack:disabled { opacity: 0.6; cursor: wait; }
+.twin-defects__error { color: #dc2626; font-size: 11px; }
+.twin-defects__acked { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #059669; }
+.twin-defects__acked .material-symbols-outlined { font-size: 15px; }
+.twin-defects__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.twin-defects__list li { display: grid; grid-template-columns: minmax(0, 7.5em) 1fr auto; align-items: center; gap: 8px; font-size: 12px; }
+.twin-defects__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.twin-defects__bar { height: 7px; border-radius: 4px; background: rgba(148, 163, 184, 0.2); overflow: hidden; }
+.twin-defects__bar span { display: block; height: 100%; border-radius: 4px; background: #ef4444; }
+.twin-defects__empty, .twin-defects__note { font-size: 11px; opacity: 0.65; }
+.twin-defects__history button {
+  display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; cursor: pointer;
+  font-size: 11px; color: inherit; opacity: 0.75;
+}
+.twin-defects__history button .material-symbols-outlined { font-size: 16px; }
+.twin-defects__history ul { list-style: none; margin: 4px 0 0; padding: 0; font-size: 11px; display: flex; flex-direction: column; gap: 2px; }
+.twin-defects__history li span { opacity: 0.6; font-variant-numeric: tabular-nums; }
+.twin-defects--flat { border: 0; background: transparent; color: var(--text-primary); }
+.twin-defects--flat.twin-defects--alert { background: rgba(220, 38, 38, 0.06); }

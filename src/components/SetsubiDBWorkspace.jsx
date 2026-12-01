@@ -13,6 +13,7 @@ import {
   uploadEquipmentEventImage,
 } from "../services/api";
 import { getAuthUser } from "../utils/masterDB";
+import useEscapeClose from "../hooks/useEscapeClose";
 
 const EVENT_CATEGORY_TAGS = ["メンテナンス", "修理", "部品交換", "テスト", "その他"];
 
@@ -29,11 +30,13 @@ function toBase64(file) {
   });
 }
 import EquipmentHistoryBinWorkspace from "./EquipmentHistoryBinWorkspace";
-import SetsubiRecordModal from "./SetsubiRecordModal";
+import SetsubiRecordModal, { isValidIPv4 } from "./SetsubiRecordModal";
 
 // ── Shared sub-components ────────────────────────────────────────────────────
 
 function SuccessModal({ message, onClose }) {
+  // Escape closes the top-most modal
+  useEscapeClose(onClose, Boolean(message));
   const { language } = useLanguage();
   const isJa = language === "ja";
   if (!message) return null;
@@ -61,6 +64,8 @@ function SuccessModal({ message, onClose }) {
 }
 
 function MediaLightbox({ url, onClose }) {
+  // Escape closes the top-most modal
+  useEscapeClose(onClose, Boolean(url));
   if (!url) return null;
   const isVideo = isVideoUrl(url);
   return createPortal(
@@ -87,6 +92,8 @@ function MediaLightbox({ url, onClose }) {
 // ── Event detail / edit popup ────────────────────────────────────────────────
 
 function EventDetailModal({ event, canEdit, username, role, onClose, onSaved, onDeleted }) {
+  // Escape closes the top-most modal
+  useEscapeClose(onClose);
   const { language } = useLanguage();
   const isJa = language === "ja";
 
@@ -431,6 +438,8 @@ function EquipmentDetailPanel({ equipment, onClose, onEdit }) {
     { label: isJa ? "連絡窓口" : "Contact Via",      value: equipment.contactVia },
     { label: isJa ? "ヘッド数" : "No. of Heads",     value: equipment.noOfHead },
     { label: isJa ? "長さ" : "Length",           value: equipment.tableLength ? `${equipment.tableLength} mm` : undefined },
+    { label: isJa ? "機械タイプ" : "Machine type", value: String(equipment.machineType || "").toUpperCase() === "CNC" ? "CNC" : (isJa ? "プレス" : "Press") },
+    { label: isJa ? "ラベルプリンターIP" : "Label printer IP", value: equipment.labelPrinterIP || undefined },
   ];
 
   return (
@@ -610,6 +619,8 @@ export default function SetsubiDBWorkspace({ refreshToken, onFlash }) {
 
   // Recycle bin modal
   const [binOpen, setBinOpen] = useState(false);
+  // Escape closes the top-most modal
+  useEscapeClose(() => setBinOpen(false), binOpen);
   const [binRefresh, setBinRefresh] = useState(0);
 
   // View toggle + all-records list
@@ -726,6 +737,10 @@ export default function SetsubiDBWorkspace({ refreshToken, onFlash }) {
         contactVia: draft.contactVia || undefined,
         noOfHead: draft.noOfHead || undefined,
         tableLength: draft.tableLength || undefined,
+        // Always sent so switching back to press clears it ("" = not CNC for the tablets)
+        machineType: draft.machineType === "CNC" ? "CNC" : "",
+        // Always sent so it can be cleared; an invalid value is not saved
+        labelPrinterIP: isValidIPv4(draft.labelPrinterIP) ? draft.labelPrinterIP.trim() : "",
       };
       const username = authUser?.username || "unknown";
       if (editingRecord) {

@@ -47,6 +47,7 @@ import {
   canSoftDeleteApproval,
   createApprovalFilterRow,
   getApprovalDateTimeMismatch,
+  getApprovalTimeZoneLabel,
   getApprovalAdvancedFieldDefinitions,
   getApprovalDefectRate,
   getApprovalFactoryAccess,
@@ -943,6 +944,9 @@ export default function ApprovalsPage() {
       disableCellWrapper: true,
       renderCell: (row) => {
         const mismatch = getApprovalDateTimeMismatch(row);
+        // SCNA's save time is shown in its own clock (Indiana), the same clock its Date/Time were typed in
+        const zoneNote = mismatch.timeZone ? (isJa ? ` (${row.工場 || ""} 現地時間)` : ` (${row.工場 || ""} local time)`) : "";
+        const zoneLabel = getApprovalTimeZoneLabel(mismatch.timeZone, row.Date ? new Date(`${row.Date}T12:00:00Z`) : new Date());
 
         return (
           <div>
@@ -952,7 +956,7 @@ export default function ApprovalsPage() {
                 <span
                   className="material-symbols-outlined text-error"
                   style={{ fontSize: 16 }}
-                  title={isJa ? `日付不一致。実際の提出日: ${mismatch.objectIdDate || "不明"}` : `Date mismatch. Actual submission date: ${mismatch.objectIdDate || "unknown"}`}
+                  title={isJa ? `日付不一致。実際の提出日: ${mismatch.objectIdDate || "不明"}${zoneNote}` : `Date mismatch. Actual submission date: ${mismatch.objectIdDate || "unknown"}${zoneNote}`}
                 >
                   warning
                 </span>
@@ -964,12 +968,21 @@ export default function ApprovalsPage() {
                 <span
                   className="material-symbols-outlined text-amber-600 dark:text-amber-300"
                   style={{ fontSize: 16 }}
-                  title={isJa ? `時間乖離。実際の提出時間: ${mismatch.objectIdTime || "不明"}` : `Time mismatch. Actual submission time: ${mismatch.objectIdTime || "unknown"}`}
+                  title={isJa ? `時間乖離。実際の提出時間: ${mismatch.objectIdTime || "不明"}${zoneNote}` : `Time mismatch. Actual submission time: ${mismatch.objectIdTime || "unknown"}${zoneNote}`}
                 >
                   schedule
                 </span>
               ) : null}
             </div>
+            {zoneLabel ? (
+              <div
+                className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-px text-[10px] font-semibold text-sky-700 dark:text-sky-300"
+                title={isJa ? `日時は${zoneLabel.city}現地時間 (${zoneLabel.abbr}) です` : `Date and time are ${zoneLabel.city} local time (${zoneLabel.abbr})`}
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: 12 }}>public</span>
+                {zoneLabel.city}{zoneLabel.abbr ? ` · ${zoneLabel.abbr}` : ""}
+              </div>
+            ) : null}
           </div>
         );
       },

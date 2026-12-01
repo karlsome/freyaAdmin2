@@ -13,6 +13,7 @@ import { getFactory3DLayout, has3DLayout, machineIdsFor, normalizeFactoryMachine
 import { SCNA_KENSA_IDS } from "../data/factoryLayouts/scna";
 import { useSelectedFactory, useTwinFactories } from "../hooks/useTwinFactories";
 import { useAlertChime } from "../hooks/useAlertChime";
+import { useLiveDefects } from "../hooks/useLiveDefects";
 import FactoryPicker from "../components/panels/FactoryPicker";
 import { STATUS_ORDER, STATUS_THEME, effectiveStatus, formatNumber } from "../components/twin/twinTheme";
 import { applyDemo, isDemoMode } from "../components/twin/twinDemo";
@@ -30,6 +31,7 @@ import { attentionUnits, buildUnits } from "../components/panels/twinUnits";
 import { AI_CARD_TO_WIDGET, LAYOUT_MODES, RIGHT_EDGE_SLOTS, WIDGETS } from "../components/panels/widgetRegistry";
 import "../components/twin/twin.css";
 import "../components/panels/panels.css";
+import useEscapeClose from "../hooks/useEscapeClose";
 
 const DEFAULT_STREAM = "tapo_cam";
 
@@ -82,6 +84,8 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
   const demo = isDemoMode();
   const data = useMemo(() => (demo ? applyDemo(liveData, factory) : liveData), [demo, liveData, factory]);
   const has3D = has3DLayout(factory);
+  // Live NG per machine + the defects behind it (3D NG alert at 3% / 5 NG, drawer Defects card)
+  const liveDefects = useLiveDefects(demo ? null : factory, data?.productionDate);
 
   const { mode, slots, allSlots, setMode, setSlotWidget, applySlots, resetMode } = useDashboardLayout(factory);
   const { modalRecord, modalProcess, openRecord, closeRecord } = useRecordModal();
@@ -183,11 +187,8 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
   const isKensaSelected = Boolean(selectedId) && SCNA_KENSA_IDS.includes(selectedId) && factory === "SCNA";
   const selectedPartner = selected?.pair?.together ? machinesById[selected.pair.partner] : null;
 
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") setSelectedId(null); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  // Escape closes the machine drawer (shared stack with the modals)
+  useEscapeClose(() => setSelectedId(null), Boolean(selectedId));
 
   useEffect(() => () => clearTimeout(highlightTimer.current), []);
 
@@ -252,6 +253,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             units={units}
             hasSensors={Boolean(data?.hasCycleSensors)}
             kensaToday={data?.kensaToday || null}
+            defectsByMachine={liveDefects.byMachine}
             onOpenCamera={(streamId) => openCamera(factory, streamId)}
           />
         );
@@ -373,6 +375,16 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
           </button>
           <button
             type="button"
+            id="dashboard-view-reports"
+            onClick={() => navigate("/factory/reports")}
+            className="h-9 px-3 rounded-[10px] border text-xs font-bold flex items-center gap-1.5 transition-colors bg-[var(--surface)] text-[var(--text-primary)] border-[var(--border)] hover:bg-[var(--surface-hover)]"
+            title={isJa ? "本日のデイリーレポートを開く" : "Open today's daily report"}
+          >
+            <span className="material-symbols-outlined" style={{ fontSize: 17 }}>summarize</span>
+            {isJa ? "レポートを見る" : "View reports"}
+          </button>
+          <button
+            type="button"
             onClick={() => setChatOpen((v) => !v)}
             className={`h-9 px-3 rounded-[10px] border text-xs font-bold flex items-center gap-1.5 transition-colors ${
               chatOpen
@@ -413,6 +425,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             factory={factory}
             productionDate={data?.productionDate}
             refreshKey={lastRefresh ? +new Date(lastRefresh) : 0}
+            liveDefects={liveDefects}
             onClose={() => setSelectedId(null)}
             onCamera={() => openCamera()}
             onDetails={() => navigate("/factoryStatus")}

@@ -6,21 +6,35 @@ import {
   fetchMasterPage,
   fetchMasterSchema,
   fetchSetsubiDBRecords,
-  uploadPceFiles,
+  updateMasterRecord,
+  uploadMasterImage,
 } from "../services/api";
+import MasterProductDetailModal from "./MasterProductDetailModal";
+import { uploadNcProgramsBulk } from "../services/ncApi";
+import { parsePce } from "../utils/pceParser";
+import { readStoredAuthUser } from "../utils/auth";
+import ScnaNcPreviewModal from "./scna/ScnaNcPreviewModal";
 import {
   MASTER_PAGE_SIZE_OPTIONS,
   buildMasterAdvancedQuery,
   buildMasterFieldDefinitions,
   createMasterFilterRow,
   cleanMasterRecords,
+  extractRecordId,
   formatMasterValue,
+  getAuthUser,
   getMasterTabUI,
   getMasterTableColumns,
 } from "../utils/masterDB";
 import DataTable from "./DataTable";
 import MasterFilterPanel from "./MasterFilterPanel";
 import PceFilesConflictModal from "./PceFilesConflictModal";
+
+// PCE Files tab: one .pce for many 背番号 x AOL machine types (OZNC.., NCC01). The browser converts the PCE to
+// points (JSON) and the server saves each item x type as an NC program (Drive "freyaAdmin pce 2" + Mongo),
+// the same as uploading it on the item's NC programs cards.
+const AOL_MACHINE_RE = /^(OZNC\d+|NCC01)$/i;
+const NOT_SCNA = { 工場: { $ne: "SCNA" } };
 
 function toBase64(file) {
   return new Promise((resolve, reject) => {
@@ -55,10 +69,12 @@ export default function PceFilesWorkspace({ onFlash }) {
   const isJa = language === "ja";
   // ── Step 1: file upload ─────────────────────────────────────────────────────
   const [file, setFile] = useState(null);
+  const [parsed, setParsed] = useState(null);   // { points, pointCount, layers, bounds } from parsePce
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadResults, setUploadResults] = useState(null);
   const fileInputRef = useRef(null);
+  const [showPreview, setShowPreview] = useState(false);
 
   // ── Step 2: 背番号 selection (same filtering/table data flow as 内装品 DB) ──
   const [masterRecords, setMasterRecords] = useState([]);
@@ -87,6 +103,11 @@ export default function PceFilesWorkspace({ onFlash }) {
   const [selectedGroupKeys, setSelectedGroupKeys] = useState(new Set());
   const requestIdRef = useRef(0);
   const [conflictState, setConflictState] = useState(null);
+  // Row click opens the same product detail modal as the 内装品 DB tab
+  const [detailRecord, setDetailRecord] = useState(null);
+  const [detailSaving, setDetailSaving] = useState(false);
+  const [detailUploading, setDetailUploading] = useState(false);
+  const [refreshNonce, setRefreshNonce] = useState(0);
 
   const distinctCacheRef = useRef(new Map());
   const loadDistinctOptions = useCallback(async (field) => {
@@ -137,7 +158,8 @@ export default function PceFilesWorkspace({ onFlash }) {
           limit: pageSize,
           sort,
           simpleFilters,
-          advancedFilters: advancedQuery,
+          // SCNA items have their own NC programs page
+          advancedFilters: advancedQuery && Object.keys(advancedQuery).length ? { $and: [advancedQuery, NOT_SCNA] } : NOT_SCNA,
           searchTags,
           searchLogicMode,
           searchFields: ["品番", "モデル", "背番号", "品名", "工場", "型番"],
@@ -160,7 +182,7 @@ export default function PceFilesWorkspace({ onFlash }) {
 
     loadRecords();
     return () => { cancelled = true; };
-  }, [page, pageSize, sort, simpleFilters, advancedQuery, searchTags, searchLogicMode, schemaFields]);
+  }, [page, pageSize, sort, simpleFilters, advancedQuery, searchTags, searchLogicMode, schemaFields, refreshNonce]);
 
   useEffect(() => {
     let cancelled = false;
@@ -277,7 +299,7 @@ export default function PceFilesWorkspace({ onFlash }) {
       .filter((record) => !factory || String(record?.工場 || "").trim() === factory)
       .forEach((record) => {
         const name = String(record?.name || "").trim();
-        if (!name) return;
+        if (!name || !AOL_MACHINE_RE.test(name)) return;
         const heads = String(record?.noOfHead ?? "").trim();
         const length = String(record?.tableLength ?? "").trim();
         if (heads && length) {
@@ -342,6 +364,10 @@ export default function PceFilesWorkspace({ onFlash }) {
   const validPreviewEntries = useMemo(() => previewEntries.filter((entry) => entry.fileName), [previewEntries]);
   const invalidPreviewEntries = useMemo(() => previewEntries.filter((entry) => !entry.fileName), [previewEntries]);
   const previewFiles = validPreviewEntries.map((entry) => entry.fileName);
+  const selectedTypeLabels = useMemo(
+    () => equipmentOptionsForFactory.filter((g) => selectedGroupKeys.has(g.key)).map((g) => g.heading || g.key),
+    [equipmentOptionsForFactory, selectedGroupKeys]
+  );
 
   const tableColumns = useMemo(() => {
     const selectColumn = {
@@ -388,20 +414,27 @@ export default function PceFilesWorkspace({ onFlash }) {
     return [selectColumn, ...dataColumns];
   }, [masterRecords, schemaFields, selectedRows]);
 
-  function handleFileAccept(f) {
+  async function handleFileAccept(f) {
     if (!f.name.toLowerCase().endsWith(".pce")) {
       onFlash?.({ type: "error", message: isJa ? ".pce ファイルのみ受け付け可能です。" : "Only .pce files are accepted." });
       return;
     }
-    setFile(f);
-    setUploadResults(null);
+    try {
+      const result = parsePce(await f.arrayBuffer());
+      setFile(f);
+      setParsed(result);
+      setUploadResults(null);
+    } catch (err) {
+      console.error(`[PCE Files] Could not read ${f.name}`, err);
+      onFlash?.({ type: "error", message: `${f.name}: ${err.message}` });
+    }
   }
 
   async function handleUpload(resolutions = null) {
-    if (!file || !validPreviewEntries.length) return;
+    if (!file || !parsed || !validPreviewEntries.length) return;
     setUploading(true);
     
-    let overwriteFiles = false;
+    let overwriteFiles = [];
     let base64 = null;
     
     if (resolutions) {
@@ -415,17 +448,25 @@ export default function PceFilesWorkspace({ onFlash }) {
     }
 
     try {
-      const result = await uploadPceFiles({
-        fileBase64: base64,
-        entries: validPreviewEntries,
+      const result = await uploadNcProgramsBulk({
+        entries: validPreviewEntries.map(({ code, suffix }) => ({ code, suffix })),
+        fileName: file.name,
+        pceBase64: base64,
+        points: parsed.points,
+        layers: parsed.layers,
+        uploadedBy: readStoredAuthUser()?.username || "admin",
         overwrite: overwriteFiles,
+        skipConflicts: !!resolutions,
       });
-      setUploadResults(result.files);
+      const results = result.results || [];
+      setUploadResults(results);
+      const saved = results.filter((r) => r.status === "created" || r.status === "replaced").length;
+      const failed = results.filter((r) => r.status === "error").length;
       onFlash?.({
-        type: "success",
+        type: failed ? "error" : "success",
         message: isJa
-          ? `${result.files.length} 件のファイルを正常に作成し、Google Drive > freyaAdmin pce に保存しました。`
-          : `${result.files.length} file${result.files.length === 1 ? "" : "s"} created successfully and saved to Google Drive > freyaAdmin pce`,
+          ? `${saved} 件のNCプログラムを保存しました（Google Drive > freyaAdmin pce 2）${failed ? `・${failed} 件失敗` : ""}`
+          : `${saved} NC program${saved === 1 ? "" : "s"} saved (Google Drive > freyaAdmin pce 2)${failed ? ` · ${failed} failed` : ""}`,
       });
     } catch (err) {
       if (err.isConflict) {
@@ -438,8 +479,49 @@ export default function PceFilesWorkspace({ onFlash }) {
     }
   }
 
+  async function handleSaveDetail(draft) {
+    const recordId = detailRecord && extractRecordId(detailRecord);
+    if (!recordId) {
+      onFlash?.({ type: "error", message: isJa ? "レコードIDが見つからないため更新できません。" : "This record is missing an ID and cannot be updated." });
+      return;
+    }
+    setDetailSaving(true);
+    try {
+      const authUser = getAuthUser();
+      await updateMasterRecord({ recordId, updates: draft, username: authUser.username, role: authUser.role, tabKey: "masterDB" });
+      setDetailRecord(null);
+      onFlash?.({ type: "success", message: isJa ? "マスターレコードを更新しました。" : "Master record updated successfully." });
+      setRefreshNonce((n) => n + 1);
+    } catch (err) {
+      onFlash?.({ type: "error", message: err.message || (isJa ? "レコードの更新に失敗しました。" : "Failed to update the selected record.") });
+    } finally {
+      setDetailSaving(false);
+    }
+  }
+
+  async function handleUploadDetailImage(imageFile) {
+    const recordId = detailRecord && extractRecordId(detailRecord);
+    if (!recordId) {
+      onFlash?.({ type: "error", message: isJa ? "レコードIDが見つからないため画像をアップロードできません。" : "This record is missing an ID and cannot accept an image upload." });
+      return;
+    }
+    setDetailUploading(true);
+    try {
+      const authUser = getAuthUser();
+      const result = await uploadMasterImage({ base64: await toBase64(imageFile), recordId, username: authUser.username, tabKey: "masterDB" });
+      setDetailRecord((cur) => (cur ? { ...cur, imageURL: result.imageURL } : cur));
+      onFlash?.({ type: "success", message: isJa ? "画像をアップロードしました。" : "Master image uploaded successfully." });
+      setRefreshNonce((n) => n + 1);
+      return result;
+    } catch (err) {
+      onFlash?.({ type: "error", message: err.message || (isJa ? "画像のアップロードに失敗しました。" : "Failed to upload the master image.") });
+    } finally {
+      setDetailUploading(false);
+    }
+  }
+
   function handleResolveConflict(resolutions) {
-    if (!resolutions) {
+    if (!resolutions || resolutions === "cancel" || typeof resolutions !== "object") {
       setConflictState(null);
       return;
     }
@@ -450,13 +532,15 @@ export default function PceFilesWorkspace({ onFlash }) {
     setSelectedRows(new Set());
     setSelectedGroupKeys(new Set());
     setFile(null);
+    setParsed(null);
     setUploadResults(null);
+    setShowPreview(false);
   }
 
   const step1Done = !!file;
   const step2Done = selectedRows.size > 0;
   const fileCount = previewFiles.length;
-  const canUpload = step1Done && selectedRows.size > 0 && selectedGroupKeys.size > 0 && validPreviewEntries.length > 0 && !uploading;
+  const canUpload = step1Done && !!parsed && selectedRows.size > 0 && selectedGroupKeys.size > 0 && validPreviewEntries.length > 0 && !uploading;
 
   return (
     <div className="flex flex-col gap-4">
@@ -491,7 +575,18 @@ export default function PceFilesWorkspace({ onFlash }) {
               {file ? (
                 <>
                   <p className="text-xs font-bold text-[var(--text-primary)] break-all leading-tight">{file.name}</p>
-                  <p className="text-[11px] text-[var(--text-secondary)]">{(file.size / 1024).toFixed(1)} KB · <span className="text-[var(--freya-blue)] font-semibold">{isJa ? "変更" : "replace"}</span></p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {(file.size / 1024).toFixed(1)} KB · <span className="text-[var(--freya-blue)] font-semibold">{isJa ? "変更" : "replace"}</span>
+                    {parsed && (
+                      <>
+                        {" · "}
+                        <button type="button" className="text-[var(--freya-blue)] font-semibold hover:underline"
+                          onClick={(e) => { e.stopPropagation(); setShowPreview(true); }}>
+                          {isJa ? "プレビュー" : "Preview"}
+                        </button>
+                      </>
+                    )}
+                  </p>
                 </>
               ) : (
                 <p className="text-xs text-[var(--text-muted)]">{isJa ? ".pce ファイルのみ" : ".pce files only"}</p>
@@ -499,20 +594,36 @@ export default function PceFilesWorkspace({ onFlash }) {
             </div>
             <input ref={fileInputRef} type="file" accept=".pce" className="hidden"
               onChange={(e) => { if (e.target.files?.[0]) handleFileAccept(e.target.files[0]); }} />
-            {file && (
-              <div className="flex items-start gap-2 rounded-[6px] border border-amber-500/20 bg-amber-500/10 px-3 py-2">
-                <span className="material-symbols-outlined text-amber-500 flex-shrink-0" style={{ fontSize: 14 }}>warning</span>
-                <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
-                  {isJa ? "ファイル名は置換されます" : "Filename will be replaced"}
+            {file && parsed && (
+              <div className="flex flex-col gap-1 text-[11px] leading-snug text-[var(--text-secondary)]">
+                <p>{parsed.pointCount.toLocaleString()} {isJa ? "ポイント（JSONに変換済み）" : "points (converted to JSON)"}</p>
+                <p>
+                  {isJa ? "各品番に個別に保存: " : "Each item gets its own copy: "}
+                  <span className="font-mono">{isJa ? "<背番号>_<機種>.pce" : "<背番号>_<type>.pce"}</span>
+                </p>
+                <p>
+                  {isJa ? "元のファイル名も保存: " : "Original name kept: "}
+                  <span className="font-mono break-all">{file.name}</span>
                 </p>
               </div>
             )}
           </div>
         </div>
 
-        {/* Filtering — same filter block as 内装品 DB, scoped to the 背番号 list below */}
-        <div className="flex-1 min-w-0">
+        {/* Step 2 — machine types (AOL equipment grouped by heads x table length) */}
+        <div className="freya-card flex-1 min-w-0 overflow-visible rounded-[8px] border border-[var(--border)] bg-[var(--surface)] shadow-sm flex flex-col">
+          <PanelHeader
+            step={2}
+            active={step1Done && !selectedGroupKeys.size}
+            done={selectedGroupKeys.size > 0}
+            title={isJa ? "機種（ヘッド数・テーブル長）" : "Machine types"}
+            sub={selectedGroupKeys.size
+              ? (isJa ? `${selectedGroupKeys.size} 機種を選択中: ${selectedTypeLabels.join("、")}` : `${selectedGroupKeys.size} selected: ${selectedTypeLabels.join(", ")}`)
+              : (isJa ? "このPCEを使う機種にチェックしてください" : "Tick the machine types that use this PCE")}
+          />
+          <div className="px-4 py-4">
           <MasterFilterPanel
+            bare
             simpleFilters={topSimpleFilters}
             filterOptions={filterOptions}
             onSimpleFilterChange={handleTopSimpleFilterChange}
@@ -529,6 +640,7 @@ export default function PceFilesWorkspace({ onFlash }) {
             selectedGroups={Array.from(selectedGroupKeys)}
             onToggleGroup={handleToggleGroup}
           />
+          </div>
         </div>
 
       </div>
@@ -536,7 +648,7 @@ export default function PceFilesWorkspace({ onFlash }) {
       {/* Step 2 — 背番号 results: same table information as 内装品 DB */}
       <div className="freya-card overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface)] shadow-sm flex flex-col">
         <PanelHeader
-          step={2}
+          step={3}
           active={step1Done && !step2Done}
           done={step2Done}
           title="背番号"
@@ -576,6 +688,7 @@ export default function PceFilesWorkspace({ onFlash }) {
             filteredCount={filteredCount}
             totalPages={totalPages}
             onSort={handleSort}
+            onRowClick={(record) => setDetailRecord(record)}
             onPageChange={(nextPage) => { if (nextPage < 1 || nextPage > totalPages) return; setPage(nextPage); }}
             onPageSizeChange={(nextPageSize) => { setPage(1); setPageSize(nextPageSize); }}
             pageSizeOptions={MASTER_PAGE_SIZE_OPTIONS}
@@ -600,25 +713,40 @@ export default function PceFilesWorkspace({ onFlash }) {
         </div>
       </div>
 
-      {/* Step 3 — Preview */}
+      {/* Step 4 — check and save */}
       <div className="freya-card overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface)] shadow-sm flex flex-col">
         <PanelHeader
-          step={3}
+          step={4}
           active={step2Done && !uploadResults}
           done={!!uploadResults}
-          title={isJa ? "プレビュー" : "Preview"}
+          title={isJa ? "確認して保存" : "Check & save"}
           sub={uploadResults ? (isJa ? "アップロード完了" : "Upload complete") : fileCount ? (isJa ? `作成対象: ${fileCount} 件` : `${fileCount} file${fileCount === 1 ? "" : "s"} to create`) : (isJa ? "選択を待機中" : "Waiting for selections")}
         />
         <div className="px-4 py-4 flex flex-col gap-2">
           {uploadResults ? (
             <>
               <ul className="grid grid-flow-col grid-rows-5 auto-cols-[minmax(180px,1fr)] gap-1.5 overflow-x-auto pb-1">
-                {uploadResults.map((f) => (
-                  <li key={f.id} className="flex items-center gap-2 rounded-[6px] border border-[var(--status-success)]/30 bg-[var(--status-success)]/10 px-3 py-2 min-w-0">
-                    <span className="material-symbols-outlined text-[var(--status-success)] flex-shrink-0" style={{ fontSize: 16 }}>check_circle</span>
-                    <span className="font-mono text-xs font-semibold text-[var(--text-primary)] truncate">{f.name}</span>
-                  </li>
-                ))}
+                {uploadResults.map((f) => {
+                  const ok = f.status === "created" || f.status === "replaced";
+                  const tone = ok ? "var(--status-success)" : f.status === "skipped" ? "var(--text-muted)" : "var(--status-error, #d92d20)";
+                  const label = {
+                    created: isJa ? "作成" : "created",
+                    replaced: isJa ? "差し替え（旧→履歴）" : "replaced (old → history)",
+                    skipped: isJa ? "スキップ" : "skipped",
+                    error: f.error || (isJa ? "失敗" : "failed"),
+                  }[f.status] || f.status;
+                  return (
+                    <li key={f.name} title={label} className="flex items-center gap-2 rounded-[6px] border border-[var(--border)] px-3 py-2 min-w-0">
+                      <span className="material-symbols-outlined flex-shrink-0" style={{ fontSize: 16, color: tone }}>
+                        {ok ? "check_circle" : f.status === "skipped" ? "remove_circle" : "error"}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block font-mono text-xs font-semibold text-[var(--text-primary)] truncate">{f.name}</span>
+                        <span className="block text-[10px] truncate" style={{ color: tone }}>{label}</span>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
               <button type="button" onClick={handleReset}
                 className="mt-2 self-start flex items-center justify-center gap-1.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shadow-2xs">
@@ -646,6 +774,21 @@ export default function PceFilesWorkspace({ onFlash }) {
                   </p>
                 </div>
               )}
+              {fileCount > 0 && (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[6px] border border-[var(--freya-blue)]/25 bg-[var(--freya-blue)]/5 px-3 py-2 text-xs text-[var(--text-primary)]">
+                  <span className="material-symbols-outlined text-[var(--freya-blue)]" style={{ fontSize: 16 }}>summarize</span>
+                  <span className="font-semibold break-all">{file?.name || (isJa ? "（ファイル未選択）" : "(no file)")}</span>
+                  <span>→</span>
+                  <span>{isJa ? `${selectedGroupKeys.size} 機種` : `${selectedGroupKeys.size} machine type${selectedGroupKeys.size === 1 ? "" : "s"}`}</span>
+                  <span>×</span>
+                  <span>{isJa ? `${selectedRows.size} 品番` : `${selectedRows.size} item${selectedRows.size === 1 ? "" : "s"}`}</span>
+                  <span>=</span>
+                  <span className="font-bold">{isJa ? `${fileCount} 件のNCプログラム` : `${fileCount} NC program${fileCount === 1 ? "" : "s"}`}</span>
+                  <span className="text-[var(--text-secondary)]">
+                    {isJa ? "（既にある場合は上書きするか確認します）" : "(you'll be asked before replacing any that already exist)"}
+                  </span>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => handleUpload()}
@@ -655,16 +798,37 @@ export default function PceFilesWorkspace({ onFlash }) {
                 {uploading
                   ? <span className="material-symbols-outlined animate-spin" style={{ fontSize: 16 }}>progress_activity</span>
                   : <span className="material-symbols-outlined" style={{ fontSize: 16 }}>cloud_upload</span>}
-                {uploading ? (isJa ? "作成中…" : "Creating…") : (isJa ? `${fileCount} 件のファイルを作成` : `Create ${fileCount} file${fileCount === 1 ? "" : "s"}`)}
+                {uploading ? (isJa ? "保存中…" : "Saving…") : (isJa ? `${fileCount} 件のNCプログラムを保存` : `Save ${fileCount} NC program${fileCount === 1 ? "" : "s"}`)}
               </button>
             </>
           ) : (
             <p className="text-xs text-[var(--text-secondary)] text-center leading-relaxed py-4">
-              {isJa ? "ステップ1と2を完了するとプレビューが表示されます" : "Complete steps 1–2 to see a preview"}
+              {isJa ? "ステップ1〜3を完了すると保存内容が表示されます" : "Complete steps 1–3 to see what will be saved"}
             </p>
           )}
         </div>
       </div>
+      {detailRecord && (
+        <MasterProductDetailModal
+          key={extractRecordId(detailRecord) || detailRecord?.["品番"] || "pce-product-detail"}
+          open={!!detailRecord}
+          record={detailRecord}
+          saving={detailSaving}
+          uploading={detailUploading}
+          onClose={() => setDetailRecord(null)}
+          onSave={handleSaveDetail}
+          onUploadImage={handleUploadDetailImage}
+        />
+      )}
+      {showPreview && file && parsed && (
+        <ScnaNcPreviewModal
+          title={file.name}
+          subtitle={isJa ? `${parsed.pointCount.toLocaleString()} ポイント（まだ保存されていません）` : `${parsed.pointCount.toLocaleString()} points (not saved yet)`}
+          points={parsed.points}
+          loading={false}
+          onClose={() => setShowPreview(false)}
+        />
+      )}
       <PceFilesConflictModal
         open={!!conflictState}
         conflicts={conflictState?.conflicts || []}

@@ -11,8 +11,10 @@ import {
 } from "../utils/approvalEdit";
 import CollapsibleSection from "./CollapsibleSection";
 import SensorDevicePhotoPreviewModal from "./SensorDevicePhotoPreviewModal";
+import MasterProductDetailModal from "./MasterProductDetailModal";
 import RecordEditModal from "./RecordEditModal";
 import { useLanguage } from "../contexts/LanguageContext";
+import useEscapeClose from "../hooks/useEscapeClose";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 export const PROCESS_ACCENT = {
@@ -417,23 +419,46 @@ function MaintenanceSection({ record, onPreview }) {
 // ─── KensaTraceSection ────────────────────────────────────────────────────────
 // New-format kensaDB records (box traceability): inputs (Lot_Details), spare lots, label bypass,
 // unlabelled NG and stop calls. Legacy records have none of these, so this renders nothing for them.
-function KensaTraceSection({ record }) {
+// Press records (DCP interactive, 小瀬 OZE and SCNA) also have Lot_Details, but one entry per MATERIAL LOT
+// ({ lotNumber, machine, shots, feedPitch, meters, pieces, … }); those get their own material lot table.
+function isBoxEntry(d) {
+  return !!d && typeof d === "object" && (d.boxId != null || d.srsId != null || d.qty != null || d.ngTotal != null
+    || Array.isArray(d.lots) || Array.isArray(d.lotDetails) || d.legacy === true);
+}
+function isMaterialLotEntry(d) {
+  return !!d && typeof d === "object" && !isBoxEntry(d) && d.lotNumber != null;
+}
+
+function KensaTraceSection({ record, processName }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const toArr = (v) => (Array.isArray(v) ? v : []);
   const kensaBoxes = toArr(record.Kensa_Box_IDs);
   const inputBoxes = toArr(record.Box_IDs);
-  const lotDetails = toArr(record.Lot_Details);
+  const allLotDetails = toArr(record.Lot_Details);
+  const lotDetails = allLotDetails.filter(isBoxEntry);
+  const materialLots = allLotDetails.filter(isMaterialLotEntry);
+  // On a press record Box_IDs are the boxes it printed; on kensa / SRS they are the boxes that went in
+  const isPress = processName !== "Kensa" && processName !== "SRS" && kensaBoxes.length === 0;
   const spareLots = toArr(record.Spare_Lots);
+  // OZE press: every label print (also prints without an ID while the server was down), partial boxes flagged
+  const printedBoxes = toArr(record.Printed_Boxes);
+  const leftover = record.Leftover_Spare && typeof record.Leftover_Spare === "object" ? record.Leftover_Spare : null;
+  const mismatch = record.Box_Mismatch && typeof record.Box_Mismatch === "object" ? record.Box_Mismatch : null;
   const unlabelled = toArr(record.Kensa_Unlabelled_NG);
   const stop = record.StopCall && typeof record.StopCall === "object" ? record.StopCall : null;
   const stopRecords = stop ? toArr(stop.records) : [];
   const hasStop = stop && (Number(stop.count) > 0 || stopRecords.length > 0);
   const bypass = record.Kensa_Label_Bypass;
 
-  const hasAny = kensaBoxes.length || inputBoxes.length || lotDetails.length || spareLots.length || unlabelled.length || hasStop || bypass || record.Submit_UID;
+  const hasAny = printedBoxes.length || leftover || mismatch || kensaBoxes.length || inputBoxes.length || lotDetails.length || materialLots.length || spareLots.length || unlabelled.length || hasStop || bypass || record.Submit_UID;
   if (!hasAny) return null;
 
+  const num = (v, digits) => {
+    const n = Number(v);
+    if (v == null || v === "" || !Number.isFinite(n)) return "—";
+    return digits != null ? n.toLocaleString(undefined, { maximumFractionDigits: digits }) : n.toLocaleString();
+  };
   const fmtDT = (iso) => {
     if (!iso) return "—";
     const d = new Date(iso);
@@ -457,18 +482,21 @@ function KensaTraceSection({ record }) {
       icon="inventory_2"
       label={isJa ? "ボックス・ロット トレーサビリティ" : "Boxes & Lot Traceability"}
       defaultOpen
-      badge={lotDetails.length > 0 ? <span className="px-1.5 py-0.5 rounded-full bg-surface-container text-[9px] font-semibold normal-case tracking-normal">{lotDetails.length}</span> : null}
+      badge={(lotDetails.length || materialLots.length) > 0 ? <span className="px-1.5 py-0.5 rounded-full bg-surface-container text-[9px] font-semibold normal-case tracking-normal">{lotDetails.length || materialLots.length}</span> : null}
     >
       <div className="pb-5 space-y-4">
-        {(kensaBoxes.length > 0 || inputBoxes.length > 0 || record.Submit_UID || bypass) && (
+        {(kensaBoxes.length > 0 || inputBoxes.length > 0 || record.Submit_UID || record.Run_ID || bypass) && (
           <div className="grid grid-cols-1 gap-3">
             {kensaBoxes.length > 0 && (
               <Block title={isJa ? "検査ボックスID" : "Kensa Box IDs"}>
                 <div className="flex flex-wrap gap-1.5">{kensaBoxes.map((b) => <Chip key={b}>{b}</Chip>)}</div>
               </Block>
             )}
-            {inputBoxes.length > 0 && (
-              <Block title={isJa ? "投入ボックスID" : "Input Box IDs"}>
+            {record.Run_ID && (
+              <Block title="Run ID"><span className="text-xs font-mono text-[var(--text-secondary)] break-all">{record.Run_ID}</span></Block>
+            )}
+            {inputBoxes.length > 0 && !(isPress && printedBoxes.length > 0) && (
+              <Block title={isPress ? (isJa ? "印刷ボックスID" : "Printed Box IDs") : (isJa ? "投入ボックスID" : "Input Box IDs")}>
                 <div className="flex flex-wrap gap-1.5">{inputBoxes.map((b) => <Chip key={b}>{b}</Chip>)}</div>
               </Block>
             )}
@@ -479,6 +507,57 @@ function KensaTraceSection({ record }) {
             )}
             {record.Submit_UID && (
               <Block title="Submit UID"><span className="text-xs font-mono text-[var(--text-secondary)] break-all">{record.Submit_UID}</span></Block>
+            )}
+          </div>
+        )}
+
+        {isPress && printedBoxes.length > 0 && (
+          <Block title={`${isJa ? "印刷ボックス" : "Printed boxes"} (${printedBoxes.length}) — ${record.Boxed_Pieces != null ? num(record.Boxed_Pieces) : "—"} pcs`}>
+            <div className="rounded-[8px] overflow-x-auto border border-[var(--border)]">
+              <table className="w-full">
+                <thead className="bg-[var(--surface-raised)] border-b border-[var(--border)]">
+                  <tr>
+                    <th className={th}>{isJa ? "ボックスID" : "Box ID"}</th>
+                    <th className={`${th} text-right`}>{isJa ? "数量" : "Qty"}</th>
+                    <th className={th}>{isJa ? "備考" : "Notes"}</th>
+                    <th className={th}>{isJa ? "印刷日時" : "Printed"}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
+                  {printedBoxes.map((b, i) => (
+                    <tr key={`${b.boxId || "noid"}-${i}`}>
+                      <td className={`${td} font-mono`}>{b.boxId || <span className="text-[var(--text-muted)]">{isJa ? "(IDなし・サーバー未接続)" : "(no ID — server offline)"}</span>}</td>
+                      <td className={`${td} text-right font-mono freya-tabular`}>{num(b.qty)}</td>
+                      <td className={td}>
+                        <div className="flex flex-wrap gap-1">
+                          {b.partial ? <Chip danger>{isJa ? "部分箱" : "Partial"}</Chip> : null}
+                          {Number(b.sparePieces) > 0 ? <Chip>{isJa ? "スペア" : "Spare"} {b.sparePieces}</Chip> : null}
+                          {Number(b.reprints) > 0 ? <Chip>{isJa ? "再印刷" : "Reprinted"} ×{b.reprints}</Chip> : null}
+                          {!b.partial && !(Number(b.sparePieces) > 0) && !(Number(b.reprints) > 0) ? "—" : null}
+                        </div>
+                      </td>
+                      <td className={`${td} font-mono`}>{fmtDT(b.at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Block>
+        )}
+
+        {(leftover || mismatch) && (
+          <div className="space-y-1.5">
+            {leftover && (
+              <div className="text-xs text-[var(--text-primary)]">
+                <Chip>{isJa ? "在庫として保管" : "Kept as spare (在庫)"}</Chip>{" "}
+                {num(leftover.pieces)} pcs{toArr(leftover.lots).length ? ` — ${toArr(leftover.lots).map((l) => l?.lotNumber).filter(Boolean).join(", ")}` : ""}
+              </div>
+            )}
+            {mismatch && (
+              <div className="text-xs text-[var(--semantic-error)]">
+                <Chip danger>{isJa ? "ラベル過多" : "More labels than pieces"}</Chip>{" "}
+                {isJa ? `ラベル ${num(mismatch.labelled)} 個 / 良品 ${num(mismatch.good)} 個 (作業者が確認後に送信)` : `labelled ${num(mismatch.labelled)} / good ${num(mismatch.good)} (submitted anyway by the worker)`}
+              </div>
             )}
           </div>
         )}
@@ -533,6 +612,54 @@ function KensaTraceSection({ record }) {
           </Block>
         )}
 
+        {materialLots.length > 0 && (
+          <Block title={isJa ? "材料ロット" : "Material lots"}>
+            <div className="rounded-[8px] overflow-x-auto border border-[var(--border)]">
+              <table className="w-full">
+                <thead className="bg-[var(--surface-raised)] border-b border-[var(--border)]">
+                  <tr>
+                    <th className={th}>{isJa ? "ロット" : "Lot"}</th>
+                    <th className={th}>{isJa ? "設備" : "Machine"}</th>
+                    <th className={`${th} text-right`}>{isJa ? "ショット" : "Shots"}</th>
+                    <th className={`${th} text-right`}>{isJa ? "送りピッチ" : "Feed pitch"}</th>
+                    <th className={`${th} text-right`}>{isJa ? "メートル" : "Meters"}</th>
+                    <th className={`${th} text-right`}>{isJa ? "数量" : "Pieces"}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
+                  {materialLots.map((l, i) => (
+                    <tr key={`${l.lotNumber}-${l.machine || ""}-${i}`}>
+                      <td className={`${td} font-mono`}>
+                        {l.lotNumber || "—"}
+                        {l.materialSeiban ? <div className="text-[var(--text-muted)]">{l.materialSeiban}</div> : null}
+                      </td>
+                      <td className={`${td} font-mono`}>{l.machine || "—"}</td>
+                      <td className={`${td} text-right font-mono freya-tabular`}>
+                        {num(l.shots)}
+                        {l.countSource === "auto-confirmed" ? <div className="text-[10px] text-[var(--text-muted)]">{isJa ? "自動" : "auto"}</div> : null}
+                      </td>
+                      <td className={`${td} text-right font-mono freya-tabular`}>{l.feedPitch != null ? `${num(l.feedPitch)}` : "—"}</td>
+                      <td className={`${td} text-right font-mono freya-tabular`}>{l.meters != null ? `${num(l.meters, 2)} m` : "—"}</td>
+                      <td className={`${td} text-right font-mono freya-tabular`}>{num(l.pieces)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                {materialLots.length > 1 && (
+                  <tfoot className="border-t border-[var(--border)] bg-[var(--surface-raised)]">
+                    <tr>
+                      <td className={`${td} font-semibold`} colSpan={2}>{isJa ? "合計" : "Total"}</td>
+                      <td className={`${td} text-right font-mono freya-tabular font-semibold`}>{num(materialLots.reduce((a, l) => a + (Number(l.shots) || 0), 0))}</td>
+                      <td className={td} />
+                      <td className={`${td} text-right font-mono freya-tabular font-semibold`}>{`${num(record.Total_Meters ?? materialLots.reduce((a, l) => a + (Number(l.meters) || 0), 0), 2)} m`}</td>
+                      <td className={`${td} text-right font-mono freya-tabular font-semibold`}>{num(record.Total_Pieces ?? materialLots.reduce((a, l) => a + (Number(l.pieces) || 0), 0))}</td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </Block>
+        )}
+
         {spareLots.length > 0 && (
           <Block title={`${isJa ? "スペアからの部分数" : "Partial From Spare"} (${spareLots.length}) — ${Number(record["スペアからの部分数"]) || spareLots.reduce((a, l) => a + (Number(l.pieces) || 0), 0)} pcs`}>
             <div className="rounded-[8px] overflow-x-auto border border-[var(--border)]">
@@ -544,6 +671,7 @@ function KensaTraceSection({ record }) {
                     <th className={th}>{isJa ? "追加日時" : "Added"}</th>
                     <th className={th}>{isJa ? "作業者" : "Worker"}</th>
                     <th className={th}>{isJa ? "使用ボックス" : "Used in box"}</th>
+                    {spareLots.some((l) => l.sourceBoxId) && <th className={th}>{isJa ? "元の箱" : "From box"}</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
@@ -553,7 +681,8 @@ function KensaTraceSection({ record }) {
                       <td className={`${td} text-right font-mono freya-tabular`}>{l.pieces ?? "—"}</td>
                       <td className={`${td} font-mono`}>{fmtDT(l.at)}</td>
                       <td className={td}>{l.worker || "—"}</td>
-                      <td className={`${td} font-mono`}>{l.consumedByBoxUid || "—"}</td>
+                      <td className={`${td} font-mono`}>{l.boxId || l.consumedByBoxUid || (l.used === false ? (isJa ? "未使用" : "not used") : "—")}</td>
+                      {spareLots.some((x) => x.sourceBoxId) && <td className={`${td} font-mono`}>{l.sourceBoxId || "—"}</td>}
                     </tr>
                   ))}
                 </tbody>
@@ -637,6 +766,8 @@ function KensaTraceSection({ record }) {
 //   onLotClick  — optional callback(lot: string) when a 材料ロット chip is clicked
 //   onUpdated   — optional callback triggered after successful edit
 export default function RecordDetailModal({ record, processName, onClose, onLotClick, onUpdated, zIndex }) {
+  // Escape closes the top-most modal
+  useEscapeClose(onClose);
   const { language } = useLanguage();
   const isJa = language === "ja";
 
@@ -644,6 +775,38 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
   const [imageLoading, setImageLoading] = useState(true);
   const [copied,       setCopied]       = useState(false);
   const [photoPreview, setPhotoPreview] = useState(null);
+  // Read-only peek at this item's masterDB record (品番 / 背番号 links, image overlay)
+  const [masterPeek, setMasterPeek] = useState(null); // masterDB doc
+  const [masterPeekState, setMasterPeekState] = useState(""); // "" | "loading" | "missing"
+
+  async function openMasterPeek(by) {
+    const hinban = String(record?.["品番"] || "").trim();
+    const seban = String(record?.["背番号"] || "").trim();
+    const value = by === "背番号" ? seban : hinban;
+    if (!value) return;
+    setMasterPeekState("loading");
+    try {
+      let docs = await query("Sasaki_Coating_MasterDB", "masterDB", { [by]: value }, { limit: 20 });
+      if (!Array.isArray(docs) || !docs.length) {
+        const other = by === "背番号" ? "品番" : "背番号";
+        const otherValue = by === "背番号" ? hinban : seban;
+        docs = otherValue ? await query("Sasaki_Coating_MasterDB", "masterDB", { [other]: otherValue }, { limit: 20 }) : [];
+      }
+      const list = Array.isArray(docs) ? docs : [];
+      // Same item in several factories: the one with both numbers and this record's factory first
+      const score = (d) => (d["品番"] === hinban ? 2 : 0) + (d["背番号"] === seban ? 2 : 0) + (d["工場"] === record?.["工場"] ? 1 : 0);
+      const best = [...list].sort((a, b) => score(b) - score(a))[0];
+      if (best) { setMasterPeek(best); setMasterPeekState(""); }
+      else setMasterPeekState("missing");
+    } catch {
+      setMasterPeekState("missing");
+    }
+  }
+  useEffect(() => {
+    if (masterPeekState !== "missing") return undefined;
+    const t = setTimeout(() => setMasterPeekState(""), 3000);
+    return () => clearTimeout(t);
+  }, [masterPeekState]);
 
   const [isEditing, setIsEditing] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
@@ -774,10 +937,7 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
     [isJa ? "開始時刻" : "Start Time",   record.Time_start],
     [isJa ? "終了時刻" : "End Time",     record.Time_end],
     [isJa ? "稼働時間" : "Work Hours",   hrs != null ? (isJa ? `${hrs.toFixed(2)} 時間` : `${hrs.toFixed(2)} hrs`) : (record.Total_Work_Hours != null ? (isJa ? `${Number(record.Total_Work_Hours).toFixed(2)} 時間` : `${Number(record.Total_Work_Hours).toFixed(2)} hrs`) : null)],
-    [isJa ? "数量" : "Quantity (Qty)",   record.Process_Quantity],
     ...(isHidase ? [
-      [isJa ? "良品数 (合計)" : "Good Qty (Total)", record.Total],
-      [isJa ? "非不良廃棄" : "Non-defect Disposal", record["非不良廃棄"]],
       [isJa ? "疵引処理数" : "Scratch Rework Qty", record["疵引処理数"]],
     ] : []),
     [isJa ? "サイクルタイム" : "Cycle Time", record.Cycle_Time ? (isJa ? `${record.Cycle_Time}秒` : `${record.Cycle_Time}s`) : null],
@@ -794,13 +954,20 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
     [isJa ? "予備 (Spare)" : "Spare",     record.Spare],
     [isJa ? "スペアからの部分数" : "Partial From Spare", record["スペアからの部分数"]],
     ...(processName === "Kensa" ? [
-      [isJa ? "良品数 (合計)" : "Good Qty (Total)", record.Total],
       [isJa ? "残数量" : "Remaining Qty", record.Remaining_Quantity],
       [isJa ? "タブレット" : "Tablet", record.Tablet_Home],
     ] : []),
     [isJa ? "コメント" : "Comment",      record.Comment],
     [isJa ? "製造ロット" : "Production Lot", record["製造ロット"]],
   ].filter(([, v]) => v != null && v !== "");
+
+  // Quantity breakdown, one row each so it reads as a sum: 処理数 − 不良 (− 非不良廃棄 at 肥田瀬) = 合計
+  const qtyRows = [
+    { key: "pq", sign: "", label: isJa ? "処理数" : "Process Quantity", value: record.Process_Quantity },
+    { key: "ng", sign: "−", label: isJa ? "不良数 (合計)" : "Total Defects", value: record.SRS_Total_NG ?? record.Total_NG, ng: true },
+    ...(isHidase ? [{ key: "disp", sign: "−", label: isJa ? "非不良廃棄" : "Non-defect Disposal", value: record["非不良廃棄"] }] : []),
+    { key: "total", sign: "=", label: isJa ? "合計 (良品数)" : "Total (Good)", value: record.Total, total: true },
+  ].filter((r) => r.value != null && r.value !== "");
 
   const processAccent = PROCESS_ACCENT[processName];
 
@@ -826,7 +993,33 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
                 {isJa ? `${processName}工程 — 実績詳細` : `${processName} Process — Record Details`}
               </h3>
             </div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] mt-1 font-mono">{record["品番"]} / {record["背番号"]}</p>
+            <p className="text-[15px] font-semibold tracking-[0.02em] text-[var(--text-muted)] mt-1 font-mono flex flex-wrap items-center gap-x-1.5">
+              {["品番", "背番号"].map((key, i) => (
+                <span key={key} className="inline-flex items-center gap-1">
+                  {i > 0 && <span>/</span>}
+                  {record[key] ? (
+                    <button
+                      type="button"
+                      onClick={() => openMasterPeek(key)}
+                      title={isJa ? `${key}のマスターを見る` : `View this item in masterDB (${key})`}
+                      className="font-mono uppercase text-[var(--freya-blue)] underline decoration-dotted underline-offset-2 hover:decoration-solid cursor-pointer"
+                    >
+                      {record[key]}
+                    </button>
+                  ) : (
+                    <span>—</span>
+                  )}
+                </span>
+              ))}
+              {masterPeekState === "loading" && (
+                <span className="material-symbols-outlined animate-spin normal-case" style={{ fontSize: 13 }}>progress_activity</span>
+              )}
+              {masterPeekState === "missing" && (
+                <span className="normal-case tracking-normal font-sans text-[var(--semantic-error)]">
+                  {isJa ? "マスターに見つかりません" : "Not found in masterDB"}
+                </span>
+              )}
+            </p>
           </div>
           <div className="flex items-center gap-2">
             {canEdit && (
@@ -861,6 +1054,7 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
           {imageLoading ? (
             <div className="w-full h-40 rounded-[6px] bg-[var(--surface)] border border-[var(--border)] animate-pulse" />
           ) : imageData?.imageURL ? (
+            <div className="relative" data-img-wrap>
             <button
               type="button"
               onClick={() => setPhotoPreview({
@@ -877,9 +1071,20 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
                 src={imageData.imageURL}
                 alt={imageData["品名"] ?? record["品番"]}
                 className="w-full max-h-52 object-contain bg-black/10"
-                onError={(e) => { e.currentTarget.closest("button").classList.add("hidden"); }}
+                onError={(e) => { e.currentTarget.closest("[data-img-wrap]").classList.add("hidden"); }}
               />
             </button>
+            {/* Quick peek at the item's masterDB record */}
+            <button
+              type="button"
+              onClick={() => openMasterPeek("品番")}
+              title={isJa ? "マスターを見る" : "View in masterDB"}
+              aria-label={isJa ? "マスターを見る" : "View in masterDB"}
+              className="absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white shadow-md backdrop-blur-sm transition hover:bg-black/75 hover:scale-105 cursor-pointer"
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: 17 }}>open_in_new</span>
+            </button>
+            </div>
           ) : (
             <div className="w-full h-10 flex items-center justify-center rounded-[6px] bg-[var(--surface)]
                             border border-[var(--border)] text-xs text-[var(--text-muted)] gap-1.5">
@@ -920,6 +1125,28 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
               </div>
             );
           })}
+          {qtyRows.length > 0 && (
+            <div className="col-span-2 rounded-[6px] border border-[var(--border)] overflow-hidden">
+              {qtyRows.map((r) => {
+                const n = Number(r.value);
+                const red = r.ng && n > 0;
+                return (
+                  <div
+                    key={r.key}
+                    className={`flex items-center justify-between gap-3 px-3 py-2 ${r.total ? "bg-[var(--surface)] border-t border-[var(--border)]" : ""}`}
+                  >
+                    <span className={`flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.04em] ${red ? "text-error" : "text-[var(--text-muted)]"}`}>
+                      <span className="w-3 text-center text-sm">{r.sign}</span>
+                      {r.label}
+                    </span>
+                    <span className={`freya-tabular ${r.total ? "text-base font-semibold text-[var(--text-primary)]" : red ? "text-sm font-semibold text-error" : "text-sm font-medium text-[var(--text-primary)]"}`}>
+                      {Number.isFinite(n) ? n.toLocaleString() : String(r.value)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {materialLots.length > 0 ? (
             <div className="flex flex-col gap-1.5 col-span-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
@@ -948,6 +1175,46 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
             </div>
           )}
         </div>
+
+        {/* Dynamic defect list (不良管理): Defects: [{ id, jp, en, count }] — every defect of the list, NG ones first */}
+        {Array.isArray(record.Defects) && record.Defects.length > 0 && (() => {
+          const items = record.Defects
+            .map((d, i) => ({ key: d?.id ?? i, label: (isJa ? d?.jp : d?.en) || d?.jp || d?.en || d?.id || "?", sub: isJa ? d?.en : d?.jp, count: Number(d?.count) || 0, i }))
+            .sort((a, b) => (b.count > 0) - (a.count > 0) || a.i - b.i);
+          const sum = items.reduce((s, d) => s + d.count, 0);
+          return (
+            <div className="px-6 py-4 border-b border-[var(--border)]">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                  {isJa ? "不良内訳" : "Defects"}
+                </span>
+                <span className={`text-xs font-semibold freya-tabular ${sum > 0 ? "text-error" : "text-[var(--text-muted)]"}`}>
+                  {isJa ? `合計 ${sum.toLocaleString()}` : `Total ${sum.toLocaleString()}`}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {items.map((d) => (
+                  <div
+                    key={d.key}
+                    className={`rounded-[6px] border px-3 py-2 flex items-center justify-between gap-2 ${
+                      d.count > 0 ? "border-error/30 bg-error/10" : "border-[var(--border)] bg-[var(--surface)]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className={`text-xs font-semibold truncate ${d.count > 0 ? "text-error" : "text-[var(--text-primary)]"}`} title={d.label}>{d.label}</p>
+                      {d.sub && d.sub !== d.label && (
+                        <p className="text-[10px] text-[var(--text-muted)] truncate" title={d.sub}>{d.sub}</p>
+                      )}
+                    </div>
+                    <span className={`text-base font-semibold freya-tabular ${d.count > 0 ? "text-error" : "text-[var(--text-muted)]"}`}>
+                      {d.count.toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 肥田瀬 初回生産品 / 終物 / サンプル / 調整用 (非不良廃棄) section */}
         {isHidase && (record["非不良廃棄_詳細"] || record["非不良廃棄"] != null) && (
@@ -1021,7 +1288,7 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
         )}
 
         {/* New-format kensa: boxes, lots, spare, stop calls (renders nothing for legacy records) */}
-        <KensaTraceSection record={record} />
+        <KensaTraceSection record={record} processName={processName} />
 
         {/* Uploaded photos — collapsible */}
         {(() => {
@@ -1128,6 +1395,15 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
         loadLinkedProductOptions={searchApprovalMasterProducts}
         loadFieldPickerOptions={loadFieldPickerOptions}
       />
+      {masterPeek && (
+        <MasterProductDetailModal
+          open
+          readOnly
+          layered
+          record={masterPeek}
+          onClose={() => setMasterPeek(null)}
+        />
+      )}
     </div>
   );
 
