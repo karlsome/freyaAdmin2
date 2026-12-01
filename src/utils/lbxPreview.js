@@ -1,8 +1,8 @@
 // Draws a Brother P-touch .lbx label template in the browser (preview only), the same way the miniPC print
 // script (ioT/brotherPrinterSend.py render()) draws it: text boxes fitted to their frame, white-on-black text,
 // rectangles, images and the QR code. The QR here is a sample pattern of the right size, not a scannable code.
-// Also reports whether the miniPC can print the template (same rules as parse_lbx) or the tablet must use
-// Smooth Print.
+// Also reports whether the miniPC can print the template (same rules as parse_lbx in print script 1.5.0+) or the
+// tablet must use Smooth Print.
 
 // ---------------------------------------------------------------- zip (.lbx is a zip with label.xml + images)
 async function unzip(buf) {
@@ -78,7 +78,7 @@ function parseXml(xml) {
       if (!st) continue;
       const o = { kind, x: pt(attr(st, "x")), y: pt(attr(st, "y")), w: pt(attr(st, "width")), h: pt(attr(st, "height")) };
       const angle = ((pt(attr(st, "angle", "0")) % 360) + 360) % 360;
-      if (angle) issues.add("rotated objects");
+      if (angle % 90) issues.add(`objects turned ${angle}°`);
       o.angle = angle;
       o.name = attr(direct(st, "expanded"), "objectName");
       const pen = direct(st, "pen");
@@ -89,7 +89,6 @@ function parseXml(xml) {
         const fe = deep(el, "fontExt");
         const ta = deep(el, "textAlign");
         const vertical = attr(deep(el, "textStyle"), "vertical") === "true";
-        if (vertical) issues.add("vertical text");
         Object.assign(o, {
           font: attr(lf, "name", "Meiryo") || "Meiryo",
           bold: Number(attr(lf, "weight", "400") || 400) >= 600,
@@ -110,13 +109,11 @@ function parseXml(xml) {
       } else if (kind === "image") {
         o.file = attr(deep(el, "imageStyle"), "fileName") || null;
         if (attr(deep(el, "trimming"), "flag") === "true") {
-          issues.add("trimmed images");
           // the bitmap is the whole picture placed at orgPos; the object shows only its own frame of it
           const op = deep(el, "orgPos");
           if (op) o.org = { x: pt(attr(op, "x")), y: pt(attr(op, "y")), w: pt(attr(op, "width")), h: pt(attr(op, "height")) };
         }
       } else if (kind === "table") {
-        issues.add("table objects");
         const gp = deep(el, "gridPosition");
         const xs = attr(gp, "x").trim().split(/\s+/).map((v) => pt(v));
         const ys = attr(gp, "y").trim().split(/\s+/).map((v) => pt(v));

@@ -290,8 +290,8 @@ export default function LabelTemplateLibraryModal({ open, onClose }) {
         </div>
 
         <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-          {t("同じ名前のファイルは置き換えになります (前の版は履歴に残ります)。品番ごとのテンプレートは各品番の詳細で設定します。表・縦書き・回転を使うテンプレートはminiPCでは印刷できず、Smooth Printになります。",
-            "A file with an existing name replaces it (the old version is kept in history). Set a template per item in each item's detail. Templates with tables, vertical text or rotated objects print through Smooth Print.")}
+          {t("同じ名前のファイルは置き換えになります (前の版は履歴に残ります)。品番ごとのテンプレートは各品番の詳細で設定します。プレビューの下に、miniPCで印刷できるか (できない時はSmooth Print) が表示されます。",
+            "A file with an existing name replaces it (the old version is kept in history). Set a template per item in each item's detail. Under each preview it says whether the miniPC can print the template (if not, the tablet uses Smooth Print).")}
         </p>
       </div>
       {bigName && createPortal(

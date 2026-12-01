@@ -225,8 +225,8 @@ export default function MasterLabelTemplateSection({ record }) {
       {editing && (
         <p className="mt-2 text-[11px] text-outline leading-relaxed">
           {isJa
-            ? "印刷は設備のminiPCがこのテンプレートを読み込み、ブラザープリンターへ直接送ります。miniPCに届かない時はタブレットのSmooth Printが同じ名前の .lbx で印刷するので、タブレットにも同じファイルを入れておいてください。表 (テーブル)・縦書き・回転を使うテンプレートは miniPC では印刷できず、Smooth Print になります。"
-            : "The machine's miniPC loads this template and sends it straight to the Brother printer. When the miniPC cannot print, the tablet's Smooth Print uses the .lbx with the same name, so keep the same file on the tablets too. Templates with tables, vertical text or rotated objects are printed through Smooth Print."}
+            ? "印刷は設備のminiPCがこのテンプレートを読み込み、ブラザープリンターへ直接送ります。miniPCに届かない時はタブレットのSmooth Printが同じ名前の .lbx で印刷するので、タブレットにも同じファイルを入れておいてください。miniPCで印刷できないテンプレート (プレビューの下に表示) は Smooth Print になります。"
+            : "The machine's miniPC loads this template and sends it straight to the Brother printer. When the miniPC cannot print, the tablet's Smooth Print uses the .lbx with the same name, so keep the same file on the tablets too. Templates the miniPC cannot print (shown under the preview) are printed through Smooth Print."}
         </p>
       )}
     </div>
