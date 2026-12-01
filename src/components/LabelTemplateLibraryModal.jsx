@@ -53,6 +53,8 @@ export default function LabelTemplateLibraryModal({ open, onClose }) {
   const isJa = language === "ja";
   const t = (ja, en) => (isJa ? ja : en);
   const [bigName, setBigName] = useState(""); // template shown large
+  const [editing, setEditing] = useState(false); // delete buttons only while editing (no accidental deletion)
+  const [sort, setSort] = useState({ key: "name", dir: 1 });
   const [templates, setTemplates] = useState([]);
   const [usage, setUsage] = useState({}); // name -> [{ 品番, 背番号 }]
   const [loading, setLoading] = useState(false);
@@ -136,8 +138,41 @@ export default function LabelTemplateLibraryModal({ open, onClose }) {
   const missingDefaults = DEFAULTS.filter((d) => !names.has(d.name));
   const assignedMissing = Object.keys(usage).filter((n) => !names.has(n));
 
+  const usedCount = (x) => (usage[x.name] || []).length * 2 + (DEFAULTS.some((d) => d.name === x.name) ? 1 : 0);
+  const sortValue = {
+    name: (x) => x.name.toLowerCase(),
+    used: usedCount,
+    size: (x) => x.size || 0,
+    updated: (x) => x.updatedAt || "",
+  };
+  const sorted = [...templates].sort((a, b) => {
+    const f = sortValue[sort.key];
+    const va = f(a), vb = f(b);
+    const c = va < vb ? -1 : va > vb ? 1 : a.name.localeCompare(b.name);
+    return c * sort.dir;
+  });
+  const sortBy = (key) => setSort((s0) => (s0.key === key ? { key, dir: -s0.dir } : { key, dir: key === "name" ? 1 : -1 }));
+  const th = (key, label, align = "left") => (
+    <th className={`px-3 py-2 font-semibold text-${align}`}>
+      <button
+        type="button"
+        onClick={() => sortBy(key)}
+        className={`inline-flex items-center gap-0.5 hover:text-[var(--text-primary)] ${sort.key === key ? "text-[var(--text-primary)]" : ""}`}
+      >
+        {label}
+        <span className="material-symbols-outlined" style={{ fontSize: 14, opacity: sort.key === key ? 1 : 0.35 }}>
+          {sort.key === key && sort.dir < 0 ? "arrow_downward" : "arrow_upward"}
+        </span>
+      </button>
+    </th>
+  );
+
   const footer = (
     <div className="flex justify-end gap-2">
+      <button type="button" className={editing ? btnPrimary : btn} onClick={() => setEditing((v) => !v)} disabled={busy}>
+        <span className="material-symbols-outlined" style={{ fontSize: 14 }}>{editing ? "check" : "edit"}</span>
+        {editing ? t("編集終了", "Done") : t("編集", "Edit")}
+      </button>
       <button type="button" className={btn} onClick={onClose} disabled={busy}>{t("閉じる", "Close")}</button>
     </div>
   );
@@ -199,32 +234,32 @@ export default function LabelTemplateLibraryModal({ open, onClose }) {
           <table className="w-full text-xs">
             <thead className="bg-[var(--surface-hover)] text-[var(--text-muted)]">
               <tr>
+                {th("name", t("ファイル", "File"))}
                 <th className="px-3 py-2 text-left font-semibold w-[168px]">{t("プレビュー", "Preview")}</th>
-                <th className="px-3 py-2 text-left font-semibold">{t("ファイル", "File")}</th>
-                <th className="px-3 py-2 text-left font-semibold">{t("使用", "Used by")}</th>
-                <th className="px-3 py-2 text-right font-semibold">{t("サイズ", "Size")}</th>
-                <th className="px-3 py-2 text-left font-semibold">{t("更新", "Updated")}</th>
-                <th className="px-3 py-2" />
+                {th("used", t("使用", "Used by"))}
+                {th("size", t("サイズ", "Size"), "right")}
+                {th("updated", t("更新", "Updated"))}
+                {editing && <th className="px-3 py-2" />}
               </tr>
             </thead>
             <tbody>
               {loading && templates.length === 0 && (
-                <tr><td colSpan={6} className="px-3 py-6 text-center text-[var(--text-muted)]">{t("読み込み中…", "Loading…")}</td></tr>
+                <tr><td colSpan={editing ? 6 : 5} className="px-3 py-6 text-center text-[var(--text-muted)]">{t("読み込み中…", "Loading…")}</td></tr>
               )}
               {!loading && templates.length === 0 && !error && (
-                <tr><td colSpan={6} className="px-3 py-6 text-center text-[var(--text-muted)]">{t("まだテンプレートがありません", "No templates yet")}</td></tr>
+                <tr><td colSpan={editing ? 6 : 5} className="px-3 py-6 text-center text-[var(--text-muted)]">{t("まだテンプレートがありません", "No templates yet")}</td></tr>
               )}
-              {templates.map((x) => {
+              {sorted.map((x) => {
                 const items = usage[x.name] || [];
                 const def = DEFAULTS.find((d) => d.name === x.name);
                 return (
                   <tr key={x.name} className="border-t border-[var(--border)] align-top">
+                    <td className="px-3 py-2 font-mono font-semibold text-[var(--text-primary)]">{x.name}</td>
                     <td className="px-3 py-2">
                       <button type="button" title={t("拡大", "Enlarge")} className="block w-[150px] cursor-zoom-in" onClick={() => setBigName(x.name)}>
                         <LbxPreview name={x.name} sha={x.sha256} thumb />
                       </button>
                     </td>
-                    <td className="px-3 py-2 font-mono font-semibold text-[var(--text-primary)]">{x.name}</td>
                     <td className="px-3 py-2">
                       {def && <div className="text-[var(--text-muted)]">{t("タブレット既定", "Tablet default")}: {isJa ? def.ja : def.en}</div>}
                       {items.length > 0 ? (
@@ -240,11 +275,13 @@ export default function LabelTemplateLibraryModal({ open, onClose }) {
                     </td>
                     <td className="px-3 py-2 text-right font-mono whitespace-nowrap">{Math.max(1, Math.round((x.size || 0) / 1024))} KB</td>
                     <td className="px-3 py-2 text-[var(--text-muted)]">{fmtDate(x.updatedAt)}{x.uploadedBy ? ` · ${x.uploadedBy}` : ""}</td>
-                    <td className="px-3 py-2 text-right">
-                      <button type="button" title={t("削除", "Delete")} className="text-[var(--text-muted)] hover:text-[var(--semantic-error)] disabled:opacity-50" disabled={busy} onClick={() => remove(x.name)}>
-                        <span className="material-symbols-outlined" style={{ fontSize: 16 }}>delete</span>
-                      </button>
-                    </td>
+                    {editing && (
+                      <td className="px-3 py-2 text-right">
+                        <button type="button" title={t("削除", "Delete")} className="text-[var(--text-muted)] hover:text-[var(--semantic-error)] disabled:opacity-50" disabled={busy} onClick={() => remove(x.name)}>
+                          <span className="material-symbols-outlined" style={{ fontSize: 16 }}>delete</span>
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
