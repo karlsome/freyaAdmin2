@@ -6,6 +6,8 @@ import ModalShell from "./ModalShell";
 import { useLanguage } from "../contexts/LanguageContext";
 import { readStoredAuthUser } from "../utils/auth";
 import { BASE_URL, query } from "../services/api";
+import { createPortal } from "react-dom";
+import LbxPreview from "./LbxPreview";
 
 // The tablet's built-in rule when an item has no template (DCP interactive backend.js printLabel)
 const DEFAULTS = [
@@ -50,6 +52,7 @@ export default function LabelTemplateLibraryModal({ open, onClose }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const t = (ja, en) => (isJa ? ja : en);
+  const [bigName, setBigName] = useState(""); // template shown large
   const [templates, setTemplates] = useState([]);
   const [usage, setUsage] = useState({}); // name -> [{ 品番, 背番号 }]
   const [loading, setLoading] = useState(false);
@@ -196,6 +199,7 @@ export default function LabelTemplateLibraryModal({ open, onClose }) {
           <table className="w-full text-xs">
             <thead className="bg-[var(--surface-hover)] text-[var(--text-muted)]">
               <tr>
+                <th className="px-3 py-2 text-left font-semibold w-[168px]">{t("プレビュー", "Preview")}</th>
                 <th className="px-3 py-2 text-left font-semibold">{t("ファイル", "File")}</th>
                 <th className="px-3 py-2 text-left font-semibold">{t("使用", "Used by")}</th>
                 <th className="px-3 py-2 text-right font-semibold">{t("サイズ", "Size")}</th>
@@ -205,16 +209,21 @@ export default function LabelTemplateLibraryModal({ open, onClose }) {
             </thead>
             <tbody>
               {loading && templates.length === 0 && (
-                <tr><td colSpan={5} className="px-3 py-6 text-center text-[var(--text-muted)]">{t("読み込み中…", "Loading…")}</td></tr>
+                <tr><td colSpan={6} className="px-3 py-6 text-center text-[var(--text-muted)]">{t("読み込み中…", "Loading…")}</td></tr>
               )}
               {!loading && templates.length === 0 && !error && (
-                <tr><td colSpan={5} className="px-3 py-6 text-center text-[var(--text-muted)]">{t("まだテンプレートがありません", "No templates yet")}</td></tr>
+                <tr><td colSpan={6} className="px-3 py-6 text-center text-[var(--text-muted)]">{t("まだテンプレートがありません", "No templates yet")}</td></tr>
               )}
               {templates.map((x) => {
                 const items = usage[x.name] || [];
                 const def = DEFAULTS.find((d) => d.name === x.name);
                 return (
                   <tr key={x.name} className="border-t border-[var(--border)] align-top">
+                    <td className="px-3 py-2">
+                      <button type="button" title={t("拡大", "Enlarge")} className="block w-[150px] cursor-zoom-in" onClick={() => setBigName(x.name)}>
+                        <LbxPreview name={x.name} sha={x.sha256} thumb />
+                      </button>
+                    </td>
                     <td className="px-3 py-2 font-mono font-semibold text-[var(--text-primary)]">{x.name}</td>
                     <td className="px-3 py-2">
                       {def && <div className="text-[var(--text-muted)]">{t("タブレット既定", "Tablet default")}: {isJa ? def.ja : def.en}</div>}
@@ -229,7 +238,7 @@ export default function LabelTemplateLibraryModal({ open, onClose }) {
                         </div>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-right font-mono">{Math.max(1, Math.round((x.size || 0) / 1024))} KB</td>
+                    <td className="px-3 py-2 text-right font-mono whitespace-nowrap">{Math.max(1, Math.round((x.size || 0) / 1024))} KB</td>
                     <td className="px-3 py-2 text-[var(--text-muted)]">{fmtDate(x.updatedAt)}{x.uploadedBy ? ` · ${x.uploadedBy}` : ""}</td>
                     <td className="px-3 py-2 text-right">
                       <button type="button" title={t("削除", "Delete")} className="text-[var(--text-muted)] hover:text-[var(--semantic-error)] disabled:opacity-50" disabled={busy} onClick={() => remove(x.name)}>
@@ -248,6 +257,21 @@ export default function LabelTemplateLibraryModal({ open, onClose }) {
             "A file with an existing name replaces it (the old version is kept in history). Set a template per item in each item's detail. Templates with tables, vertical text or rotated objects print through Smooth Print.")}
         </p>
       </div>
+      {bigName && createPortal(
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 p-6" onClick={() => setBigName("")}>
+          <div className="w-full max-w-[860px] max-h-full overflow-y-auto rounded-xl bg-[var(--surface)] p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <span className="font-mono text-sm font-bold text-[var(--text-primary)]">{bigName}</span>
+              <button type="button" className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--surface-hover)]" onClick={() => setBigName("")}>
+                <span className="material-symbols-outlined" style={{ fontSize: 20 }}>close</span>
+              </button>
+            </div>
+            <LbxPreview name={bigName} sha={templates.find((x) => x.name === bigName)?.sha256} showIssues />
+            <p className="mt-1 text-[10px] text-[var(--text-muted)]">{t("テンプレートの見本の値で表示 (QRは見本の模様です)", "Shown with the template's sample values (the QR is a sample pattern)")}</p>
+          </div>
+        </div>,
+        document.body
+      )}
     </ModalShell>
   );
 }
