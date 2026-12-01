@@ -180,7 +180,7 @@ export default function MasterLabelTemplateSection({ record, readOnly = false })
             </span>
           )}
           <div className="mt-2 max-w-[560px]">
-            <LbxPreview name={shown} sha={shaOf(shown)} values={values} showIssues />
+            <LbxPreview name={shown} sha={shaOf(shown)} values={values} showIssues className="max-w-[440px]" />
             <p className="mt-1 text-[10px] text-outline">
               {isJa ? "この品番の値で表示 (日付は現在時刻、QRは見本の模様です)" : "Shown with this item's values (date = now, the QR is a sample pattern)"}
             </p>
@@ -196,7 +196,7 @@ export default function MasterLabelTemplateSection({ record, readOnly = false })
               <div className="font-mono font-bold text-sm text-on-surface mb-1">
                 {choice || (isJa ? `標準 (タブレットの既定: ${ruleName})` : `Default (tablet rule: ${ruleName})`)}
               </div>
-              <LbxPreview name={choiceShown} sha={shaOf(choiceShown)} values={values} showIssues />
+              <LbxPreview name={choiceShown} sha={shaOf(choiceShown)} values={values} showIssues className="max-w-[440px]" />
             </div>
           </div>
           <div className="flex items-center gap-2">
