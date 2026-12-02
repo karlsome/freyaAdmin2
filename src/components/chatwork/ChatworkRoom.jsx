@@ -4,6 +4,7 @@ import {
   chatworkRoomUrl,
   CHATWORK_MAX_FILE_BYTES,
   fetchChatworkFile,
+  fetchChatworkFileUrl,
   fetchChatworkMembers,
   fetchChatworkMessages,
   markChatworkRead,
@@ -14,6 +15,7 @@ import SensorDevicePhotoPreviewModal from "../SensorDevicePhotoPreviewModal";
 import ChatworkProfileCard from "./ChatworkProfileCard";
 import { ChatworkBody } from "./chatworkBody";
 import { isFileOnlyBody } from "./chatworkParse";
+import { previewableFiles } from "./chatworkFiles";
 import { EMOTICON_LIST, QUICK_REPLIES } from "./chatworkEmoticons";
 import { Avatar } from "./chatworkShared";
 import { playChatworkChime } from "./chatworkSound";
@@ -44,6 +46,12 @@ function dayLabel(sec, isJa) {
 }
 
 /** One conversation: messages (newest 100, refreshed every few seconds while visible) + composer. */
+// Shown in the previewer while a file loads (or if it cannot be previewed).
+function previewPlaceholder(text) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="100%" height="100%" fill="#f1f5f9"/><text x="50%" y="50%" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" font-size="22" fill="#64748b">${text}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 // Chatwork highlights a message when it is To me, To all, or a reply to me.
 function isForMe(body, accountId) {
   const text = String(body || "");
@@ -280,7 +288,51 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
     }
   }
 
-  const [preview, setPreview] = useState(null); // { url, name, kind }
+  // Preview set: every picture/PDF/video in the sender's group of messages, browsable with ←/→. Files load when shown.
+  const [preview, setPreview] = useState(null); // { items: [{ fileId, name, kind, url? }], index }
+  const groupStarts = useMemo(() => {
+    const starts = [];
+    (messages || []).forEach((m, i) => {
+      const prev = messages[i - 1];
+      const same = prev && dayKey(prev.send_time) === dayKey(m.send_time) && prev.account.account_id === m.account.account_id && m.send_time - prev.send_time < 300;
+      starts.push(same ? starts[i - 1] : i);
+    });
+    return starts;
+  }, [messages]);
+  const openPreview = useCallback(
+    (msgIndex, p) => {
+      const start = groupStarts[msgIndex] ?? msgIndex;
+      const items = [];
+      for (let j = start; j < messages.length && groupStarts[j] === start; j += 1) items.push(...previewableFiles(messages[j].body));
+      let index = items.findIndex((it) => String(it.fileId) === String(p.fileId));
+      if (index < 0) {
+        items.splice(0, items.length, { fileId: p.fileId, name: p.name, kind: p.kind });
+        index = 0;
+      }
+      items[index] = { ...items[index], url: p.url };
+      setPreview({ items, index });
+    },
+    [groupStarts, messages]
+  );
+  const navigatePreview = useCallback(
+    (delta) => {
+      setPreview((cur) => {
+        if (!cur) return cur;
+        const index = Math.min(Math.max(cur.index + delta, 0), cur.items.length - 1);
+        const it = cur.items[index];
+        if (!it.url && !it.loading) {
+          fetchChatworkFileUrl(roomId, it.fileId).then(
+            (url) => setPreview((c) => c && { ...c, items: c.items.map((x) => (x.fileId === it.fileId ? { ...x, url, loading: false } : x)) }),
+            () => setPreview((c) => c && { ...c, items: c.items.map((x) => (x.fileId === it.fileId ? { ...x, failed: true, loading: false } : x)) })
+          );
+          const items = cur.items.map((x, k) => (k === index ? { ...x, loading: true } : x));
+          return { items, index };
+        }
+        return { ...cur, index };
+      });
+    },
+    [roomId]
+  );
   const [profile, setProfile] = useState(null); // { person, anchor }
   const openProfile = (account, e) => {
     const member = members.find((p) => String(p.account_id) === String(account.account_id));
@@ -363,7 +415,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                       )}
                       <div className="relative flex items-start">
                         <div lang="ja" className={fileOnly ? "min-w-0 max-w-full whitespace-pre-wrap break-words" : `cw-bubble ${mine ? "cw-bubble--mine" : ""} min-w-0 max-w-full whitespace-pre-wrap break-words rounded-[16px] px-3.5 py-2 ${grouped ? "rounded-tl-[6px]" : ""}`}>
-                          <ChatworkBody body={m.body} isJa={isJa} nameOf={nameOf} timeOf={timeOf} onOpenFile={openFile} roomId={roomId} onPreviewFile={setPreview} />
+                          <ChatworkBody body={m.body} isJa={isJa} nameOf={nameOf} timeOf={timeOf} onOpenFile={openFile} roomId={roomId} onPreviewFile={(p) => openPreview(i, p)} />
                           {m.update_time > 0 && <span className="ml-1 text-[11px] text-[var(--text-muted)]">{isJa ? "（編集済）" : "(edited)"}</span>}
                         </div>
                         {/* Floats over the bottom-right edge of the message so the bubble can use the full width. */}
@@ -657,13 +709,17 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
       {preview && (
         <SensorDevicePhotoPreviewModal
           preview={{
-            images: [{ url: preview.url, label: preview.name, kind: preview.kind }],
-            activeIndex: 0,
-            displayName: preview.name,
+            images: preview.items.map((it) => ({
+              url: it.url || (it.failed ? previewPlaceholder(isJa ? "プレビューできません（ダウンロードしてください）" : "Can't preview — download it instead") : previewPlaceholder(isJa ? "読み込み中…" : "Loading…")),
+              label: it.name,
+              kind: it.url ? it.kind : "image",
+            })),
+            activeIndex: preview.index,
+            displayName: preview.items[preview.index]?.name || "",
             eyebrow: isJa ? "Chatwork 添付ファイル" : "Chatwork attachment",
             subtitle: room?.name || "",
           }}
-          onNavigate={() => {}}
+          onNavigate={navigatePreview}
           onClose={() => setPreview(null)}
         />
       )}

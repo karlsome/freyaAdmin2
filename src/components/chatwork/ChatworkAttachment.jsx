@@ -1,19 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchChatworkFileUrl } from "../../services/chatworkApi";
-
-// "IMG_4460.JPG (371.83 KB)" → { name: "IMG_4460.JPG", size: "371.83 KB" }
-function splitName(label) {
-  const m = /^(.*?)\s*\(([\d.,]+\s*[KMG]?B)\)\s*$/i.exec(label);
-  return m ? { name: m[1], size: m[2] } : { name: label, size: "" };
-}
-
-function attachmentKind(name) {
-  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
-  if (["jpg", "jpeg", "png", "gif", "webp", "bmp"].includes(ext)) return "image";
-  if (ext === "pdf") return "pdf";
-  if (["mp4", "m4v", "mov", "webm"].includes(ext)) return "video";
-  return "";
-}
+import { attachmentKind, splitName } from "./chatworkFiles";
 
 /** Loads once the element scrolls near the viewport, so opening a long chat does not download every picture. */
 function useNearViewport(ref) {
@@ -79,7 +66,7 @@ export default function ChatworkAttachment({ roomId, fileId, label, isJa, onDown
     setBusy(true);
     try {
       const url = knownUrl || (await fetchChatworkFileUrl(roomId, fileId));
-      onPreview?.({ url, name, kind });
+      onPreview?.({ url, name, kind, fileId });
     } catch {
       onDownload?.(fileId); // too large / not previewable: fall back to opening it in Chatwork's download
     } finally {
