@@ -17,8 +17,8 @@ import { isChatworkSoundOn, playChatworkChime, setChatworkSoundOn } from "./chat
 import { setAttention, useAttention } from "../../utils/attention";
 import "./chatwork.css";
 
-const STATUS_POLL_CLOSED_MS = 60 * 1000;
-const STATUS_POLL_OPEN_MS = 20 * 1000;
+const STATUS_POLL_CLOSED_MS = 15 * 1000; // ~20 calls per 5 min per person (Chatwork allows 300)
+const STATUS_POLL_OPEN_MS = 15 * 1000;
 const ROOMS_POLL_MS = 20 * 1000;
 const OPEN_KEY = "chatwork.panel";
 const CHATWORK_ICON = `${import.meta.env.BASE_URL}chatwork-icon.png`; // official app icon (public/)
