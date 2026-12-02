@@ -16,6 +16,7 @@ import { EMOTICON_LIST, QUICK_REPLIES } from "./chatworkEmoticons";
 import { Avatar } from "./chatworkShared";
 import { playChatworkChime } from "./chatworkSound";
 import { usePoll } from "./chatworkUtils";
+import { captureCurrentPage } from "./chatworkScreenshot";
 
 const POLL_MS = 6000;
 
@@ -52,21 +53,24 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
   const [quickFor, setQuickFor] = useState(null); // message_id whose quick replies are showing
   const [quickSending, setQuickSending] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [capturing, setCapturing] = useState(false);
   const [files, setFiles] = useState([]); // File objects waiting to be sent
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef(null);
   const composerRef = useRef(null);
   useEffect(() => {
-    if (!emojiOpen && !toOpen) return undefined;
+    if (!emojiOpen && !toOpen && !attachOpen) return undefined;
     const onDown = (e) => {
       if (composerRef.current && !composerRef.current.contains(e.target)) {
         setEmojiOpen(false);
         setToOpen(false);
+        setAttachOpen(false);
       }
     };
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
-  }, [emojiOpen, toOpen]);
+  }, [emojiOpen, toOpen, attachOpen]);
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const stickToBottom = useRef(true);
@@ -183,6 +187,18 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
     setFiles((cur) => [...cur, ...ok].slice(0, 10));
     inputRef.current?.focus();
   };
+  async function attachScreenshot() {
+    setAttachOpen(false);
+    setCapturing(true);
+    try {
+      const file = await captureCurrentPage();
+      addFiles([file]);
+    } catch (e) {
+      setSendError(isJa ? `スクリーンショットを撮れませんでした：${e.message}` : `Couldn't take the screenshot: ${e.message}`);
+    } finally {
+      setCapturing(false);
+    }
+  }
   const reply = (m) => insert(`[rp aid=${m.account.account_id} to=${roomId}-${m.message_id}]${m.account.name}${isJa ? "さん" : ""}\n`);
   const quote = (m) => insert(`[qt][qtmeta aid=${m.account.account_id} time=${m.send_time}]${m.body}[/qt]\n`);
   const mention = (p) => insert(`[To:${p.account_id}]${p.name}${isJa ? "さん" : ""}\n`);
@@ -466,15 +482,55 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
             >
               <span className="material-symbols-outlined" style={{ fontSize: 18 }}>sentiment_satisfied</span>
             </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title={isJa ? "ファイルを添付（5MBまで）" : "Attach files (up to 5 MB)"}
-              aria-label={isJa ? "ファイルを添付" : "Attach files"}
-              className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] font-semibold disabled:opacity-40 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-            >
-              <span className="material-symbols-outlined" style={{ fontSize: 18 }}>attach_file</span>
-            </button>
+            <span className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachOpen((v) => !v);
+                  setEmojiOpen(false);
+                  setToOpen(false);
+                }}
+                disabled={capturing}
+                title={isJa ? "添付" : "Attach"}
+                aria-label={isJa ? "添付" : "Attach"}
+                aria-expanded={attachOpen}
+                className={`inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] font-semibold disabled:opacity-60 ${attachOpen ? "bg-[var(--freya-blue-subtle)] text-[var(--freya-blue)]" : "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"}`}
+              >
+                <span className={`material-symbols-outlined ${capturing ? "animate-spin" : ""}`} style={{ fontSize: 18 }}>{capturing ? "progress_activity" : "attach_file"}</span>
+                {capturing && <span>{isJa ? "撮影中…" : "Capturing…"}</span>}
+              </button>
+              {attachOpen && (
+                <span role="menu" className="absolute bottom-full left-0 z-10 mb-1 flex w-[230px] flex-col rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] p-1 shadow-[var(--shadow-2)]">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAttachOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="flex items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-left text-[13px] font-semibold text-[var(--cw-text)] hover:bg-[var(--surface-hover)]"
+                  >
+                    <span className="material-symbols-outlined text-[var(--freya-blue)]" style={{ fontSize: 19 }}>upload_file</span>
+                    <span>
+                      {isJa ? "ファイルを選択" : "Upload a file"}
+                      <span className="block text-[11px] font-normal text-[var(--text-muted)]">{isJa ? "5MBまで" : "Up to 5 MB"}</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={attachScreenshot}
+                    className="flex items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-left text-[13px] font-semibold text-[var(--cw-text)] hover:bg-[var(--surface-hover)]"
+                  >
+                    <span className="material-symbols-outlined text-[var(--freya-blue)]" style={{ fontSize: 19 }}>screenshot_monitor</span>
+                    <span>
+                      {isJa ? "この画面のスクリーンショット" : "Screenshot this page"}
+                      <span className="block text-[11px] font-normal text-[var(--text-muted)]">{isJa ? "チャット欄を除いて自動で添付" : "Attached automatically, chat panel left out"}</span>
+                    </span>
+                  </button>
+                </span>
+              )}
+            </span>
             <input
               ref={fileInputRef}
               type="file"
