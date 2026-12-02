@@ -333,7 +333,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                     <div className="min-w-0 flex-1">
                       {!grouped && (
                         <div className="mb-0.5 flex items-baseline gap-2">
-                          <span className="truncate text-[13.5px] font-bold text-[var(--cw-text)]">{m.account.name}</span>
+                          <span className="truncate text-[12.5px] font-bold text-[var(--cw-text)]">{m.account.name}</span>
                           <span className="flex-shrink-0 text-[11.5px] text-[var(--text-muted)]">{clock(m.send_time)}</span>
                         </div>
                       )}
@@ -587,7 +587,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
               rows={1}
               maxLength={65535}
               placeholder={isJa ? "メッセージを入力…（Shift+Enterで改行）" : "Write a message… (Shift+Enter for a new line)"}
-              className="max-h-40 min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[15px] text-[var(--cw-text)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              className="max-h-40 min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[13.5px] text-[var(--cw-text)] placeholder:text-[var(--text-muted)] focus:outline-none"
               style={{ fieldSizing: "content" }}
             />
             <button

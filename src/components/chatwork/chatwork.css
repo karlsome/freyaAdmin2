@@ -22,8 +22,8 @@
 .cw-bubble {
   background: var(--cw-bubble);
   color: var(--cw-text);
-  font-size: 15px;
-  line-height: 1.65;
+  font-size: 13.5px;
+  line-height: 1.6;
   word-break: auto-phrase; /* Japanese wraps at phrase boundaries (Chrome/Edge), plain wrapping elsewhere */
 }
 .cw-bubble--mine {

@@ -305,7 +305,7 @@ export default function ChatworkDock({ onSignOut }) {
                     <Avatar src={r.icon_path} name={r.name} size={38} square={r.type === "group"} />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className={`truncate text-[14.5px] ${r.unread_num ? "font-bold text-[var(--cw-text)]" : "text-[var(--cw-text)]"}`}>{r.name}</span>
+                        <span className={`truncate text-[13.5px] ${r.unread_num ? "font-bold text-[var(--cw-text)]" : "text-[var(--cw-text)]"}`}>{r.name}</span>
                         {r.sticky && <span className="material-symbols-outlined flex-shrink-0 text-[var(--text-muted)]" style={{ fontSize: 14 }}>push_pin</span>}
                       </span>
                       <span className="block text-[12px] text-[var(--text-muted)]">
