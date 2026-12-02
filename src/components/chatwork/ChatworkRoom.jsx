@@ -309,47 +309,46 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                       <span className="h-px flex-1 bg-[var(--border)]" />
                     </div>
                   )}
-                  <div className={`group flex gap-2.5 ${grouped ? "" : "pt-2"}`}>
+                  <div className={`group relative flex gap-2.5 ${grouped ? "" : "pt-2.5"}`}>
                     <div className="w-8 flex-shrink-0">{!grouped && <Avatar src={m.account.avatar_image_url} name={m.account.name} size={32} />}</div>
                     <div className="min-w-0 flex-1">
                       {!grouped && (
                         <div className="mb-0.5 flex items-baseline gap-2">
-                          <span className="truncate text-[12.5px] font-semibold text-[var(--text-primary)]">{m.account.name}</span>
-                          <span className="flex-shrink-0 text-[11px] text-[var(--text-muted)]">{clock(m.send_time)}</span>
+                          <span className="truncate text-[13.5px] font-bold text-[var(--cw-text)]">{m.account.name}</span>
+                          <span className="flex-shrink-0 text-[11.5px] text-[var(--text-muted)]">{clock(m.send_time)}</span>
                         </div>
                       )}
-                      <div className="flex items-start gap-1">
-                        <div
-                          className={`min-w-0 max-w-full whitespace-pre-wrap break-words rounded-[14px] px-3 py-1.5 text-[13.5px] leading-relaxed text-[var(--text-primary)] ${mine ? "bg-[var(--freya-blue-subtle)]" : "bg-[var(--surface-subtle)]"}`}
-                        >
+                      <div className="flex items-start">
+                        <div lang="ja" className={`cw-bubble ${mine ? "cw-bubble--mine" : ""} min-w-0 max-w-full whitespace-pre-wrap break-words rounded-[16px] px-3.5 py-2`}>
                           <ChatworkBody body={m.body} isJa={isJa} nameOf={nameOf} timeOf={timeOf} onOpenFile={openFile} />
-                          {m.update_time > 0 && <span className="ml-1 text-[10.5px] text-[var(--text-muted)]">{isJa ? "（編集済）" : "(edited)"}</span>}
+                          {m.update_time > 0 && <span className="ml-1 text-[11px] text-[var(--text-muted)]">{isJa ? "（編集済）" : "(edited)"}</span>}
                         </div>
-                        <div className={`flex flex-shrink-0 gap-0.5 transition-opacity group-hover:opacity-100 focus-within:opacity-100 ${quickFor === m.message_id ? "opacity-100" : "opacity-0"}`}>
+                        {/* Floats over the row (top right) so the bubble can use the full width. */}
+                        <div className={`absolute right-0 top-0 z-[1] flex gap-0.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] p-0.5 shadow-[var(--shadow-1)] group-hover:visible focus-within:visible ${quickFor === m.message_id ? "visible" : "invisible"}`}>
                           {room.role !== "readonly" && (
                             <button
                               type="button"
                               onClick={() => setQuickFor((id) => (id === m.message_id ? null : m.message_id))}
                               title={isJa ? "クイック返信" : "Quick reply"}
-                              className={`${quickFor === m.message_id ? "bg-[var(--freya-blue-subtle)] !text-[var(--freya-blue)] " : ""}flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]`}
+                              className={`${quickFor === m.message_id ? "bg-[var(--freya-blue-subtle)] !text-[var(--freya-blue)] " : ""}flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]`}
                             >
-                              <span className="material-symbols-outlined" style={{ fontSize: 15 }}>add_reaction</span>
+                              <span className="material-symbols-outlined" style={{ fontSize: 17 }}>add_reaction</span>
                             </button>
                           )}
-                          <button type="button" onClick={() => reply(m)} title={isJa ? "返信" : "Reply"} className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
-                            <span className="material-symbols-outlined" style={{ fontSize: 15 }}>reply</span>
+                          <button type="button" onClick={() => reply(m)} title={isJa ? "返信" : "Reply"} className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
+                            <span className="material-symbols-outlined" style={{ fontSize: 17 }}>reply</span>
                           </button>
-                          <button type="button" onClick={() => quote(m)} title={isJa ? "引用" : "Quote"} className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
-                            <span className="material-symbols-outlined" style={{ fontSize: 15 }}>format_quote</span>
+                          <button type="button" onClick={() => quote(m)} title={isJa ? "引用" : "Quote"} className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
+                            <span className="material-symbols-outlined" style={{ fontSize: 17 }}>format_quote</span>
                           </button>
                           <a
                             href={chatworkMessageUrl(roomId, m.message_id)}
                             target="_blank"
                             rel="noopener noreferrer"
                             title={isJa ? "Chatworkで開く（リアクションなど）" : "Open in Chatwork (to react, etc.)"}
-                            className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                            className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
                           >
-                            <span className="material-symbols-outlined" style={{ fontSize: 15 }}>open_in_new</span>
+                            <span className="material-symbols-outlined" style={{ fontSize: 17 }}>open_in_new</span>
                           </a>
                         </div>
                       </div>
@@ -529,7 +528,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
               rows={1}
               maxLength={65535}
               placeholder={isJa ? "メッセージを入力…（Shift+Enterで改行）" : "Write a message… (Shift+Enter for a new line)"}
-              className="max-h-40 min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              className="max-h-40 min-h-[28px] flex-1 resize-none bg-transparent py-1 text-[15px] text-[var(--cw-text)] placeholder:text-[var(--text-muted)] focus:outline-none"
               style={{ fieldSizing: "content" }}
             />
             <button

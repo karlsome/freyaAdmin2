@@ -304,10 +304,10 @@ export default function ChatworkDock({ onSignOut }) {
                     <Avatar src={r.icon_path} name={r.name} size={38} square={r.type === "group"} />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className={`truncate text-[13.5px] ${r.unread_num ? "font-semibold text-[var(--text-primary)]" : "font-medium text-[var(--text-secondary)]"}`}>{r.name}</span>
+                        <span className={`truncate text-[14.5px] ${r.unread_num ? "font-bold text-[var(--cw-text)]" : "text-[var(--cw-text)]"}`}>{r.name}</span>
                         {r.sticky && <span className="material-symbols-outlined flex-shrink-0 text-[var(--text-muted)]" style={{ fontSize: 14 }}>push_pin</span>}
                       </span>
-                      <span className="block text-[11.5px] text-[var(--text-muted)]">
+                      <span className="block text-[12px] text-[var(--text-muted)]">
                         {r.type === "my" ? (isJa ? "マイチャット" : "My chat") : r.type === "direct" ? (isJa ? "個人チャット" : "Direct") : isJa ? "グループ" : "Group"}
                         {" · "}
                         {relativeTime(r.last_update_time, isJa)}
@@ -355,7 +355,7 @@ export default function ChatworkDock({ onSignOut }) {
 
       {open && (
         <aside
-          className="chatwork-panel fixed bottom-0 right-0 top-16 z-[45] flex w-full flex-col border-l border-[var(--border)] bg-[var(--surface-raised)] shadow-[var(--shadow-2)] sm:w-[400px]"
+          className="chatwork-panel fixed bottom-0 right-0 top-16 z-[45] flex w-full flex-col border-l border-[var(--border)] bg-[var(--surface-raised)] shadow-[var(--shadow-2)] sm:w-[440px]"
           aria-label="Chatwork"
         >
           <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3">

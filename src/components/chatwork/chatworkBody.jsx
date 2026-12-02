@@ -26,7 +26,7 @@ function nameFollows(next, name) {
   return squash(next).startsWith(squash(name));
 }
 
-const pill = "mx-0.5 inline-flex items-center gap-1 rounded-[4px] px-1.5 py-px align-baseline text-[11.5px] font-semibold";
+const pill = "mr-1 inline-flex items-center gap-0.5 rounded-[4px] px-1.5 py-px align-[1px] text-[11px] font-bold leading-[18px] tracking-[0.02em]";
 
 export function ChatworkBody({ body, isJa, nameOf, timeOf, onOpenFile }) {
   const render = (node, keyBase = "n") => {
@@ -44,22 +44,22 @@ export function ChatworkBody({ body, isJa, nameOf, timeOf, onOpenFile }) {
           const name = nameOf(c.aid);
           const typed = name && nameFollows(kids[i + 1], name);
           return (
-            <span key={key} className={`${pill} bg-[var(--freya-blue-subtle)] text-[var(--freya-blue)]`}>
-              {typed ? "To" : `To ${name || c.aid}`}
+            <span key={key} className={`${pill} bg-[var(--freya-blue)] text-white`}>
+              {typed ? "TO" : `TO ${name || c.aid}`}
             </span>
           );
         }
         case "toall":
           return (
-            <span key={key} className={`${pill} bg-[var(--status-warning-bg)] text-[var(--status-warning)]`}>
+            <span key={key} className={`${pill} bg-[var(--status-warning)] text-white`}>
               {isJa ? "全員" : "To all"}
             </span>
           );
         case "reply":
           return (
-            <span key={key} className={`${pill} bg-[var(--surface-hover)] text-[var(--text-secondary)]`}>
-              <span className="material-symbols-outlined" style={{ fontSize: 13 }}>reply</span>
-              {nameFollows(kids[i + 1], nameOf(c.aid)) ? (isJa ? "返信" : "Re") : isJa ? `${nameOf(c.aid) || c.aid} へ返信` : `Re: ${nameOf(c.aid) || c.aid}`}
+            <span key={key} className={`${pill} bg-[var(--status-complete)] text-white`}>
+              <span className="material-symbols-outlined" style={{ fontSize: 14 }}>reply</span>
+              {nameFollows(kids[i + 1], nameOf(c.aid)) ? "RE" : isJa ? `${nameOf(c.aid) || c.aid} へ返信` : `Re: ${nameOf(c.aid) || c.aid}`}
             </span>
           );
         case "dtext": {
@@ -96,9 +96,9 @@ export function ChatworkBody({ body, isJa, nameOf, timeOf, onOpenFile }) {
         case "qt": {
           const when = c.time && timeOf ? timeOf(c.time) : "";
           return (
-            <span key={key} className="my-1 block border-l-[3px] border-[var(--border-strong)] pl-2.5 text-[var(--text-secondary)]">
+            <span key={key} className="my-1 block border-l-[3px] border-[var(--border-strong)] pl-2.5">
               {c.aid && (
-                <span className="mb-0.5 block text-[11.5px] font-semibold text-[var(--text-muted)]">
+                <span className="mb-0.5 block text-[12px] font-bold text-[var(--text-muted)]">
                   {nameOf(c.aid) || c.aid}
                   {when ? ` · ${when}` : ""}
                 </span>

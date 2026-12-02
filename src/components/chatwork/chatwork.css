@@ -1,3 +1,35 @@
+/* Chat reading comfort: a Japanese universal-design font, normal spacing, near-black text,
+   plain bubbles (like Chatwork / Messenger) instead of the app's light, tight Inter look. */
+.chatwork-panel {
+  --cw-text: #111827;
+  --cw-bubble: #f0f2f5;
+  --cw-bubble-mine: #dbe7fe;
+  font-family: "BIZ UDPGothic", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, "Noto Sans JP", system-ui, sans-serif;
+  letter-spacing: normal;
+  color: var(--cw-text);
+}
+.dark .chatwork-panel {
+  --cw-text: #f3f4f6;
+  --cw-bubble: #1f2937;
+  --cw-bubble-mine: #1e3a8a;
+}
+.chatwork-panel input,
+.chatwork-panel textarea,
+.chatwork-panel button {
+  font-family: inherit;
+  letter-spacing: normal;
+}
+.cw-bubble {
+  background: var(--cw-bubble);
+  color: var(--cw-text);
+  font-size: 15px;
+  line-height: 1.65;
+  word-break: auto-phrase; /* Japanese wraps at phrase boundaries (Chrome/Edge), plain wrapping elsewhere */
+}
+.cw-bubble--mine {
+  background: var(--cw-bubble-mine);
+}
+
 .chatwork-panel {
   animation: chatwork-slide-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
