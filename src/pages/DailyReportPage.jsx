@@ -13,7 +13,8 @@ import ReportRecordsModal from "../components/dailyReport/ReportRecordsModal";
 import CalcModal from "../components/dailyReport/CalcModal";
 import TrendDayModal from "../components/dailyReport/TrendDayModal";
 import StopCallDetailModal from "../components/StopCallDetailModal";
-import { fetchDailyReport, fetchReportActivity, setReportChecked } from "../services/api";
+import { addReportComment, fetchDailyReport, fetchReportActivity, setReportChecked } from "../services/api";
+import CheckCommentModal from "../components/dailyReport/CheckCommentModal";
 import ReportComments from "../components/dailyReport/ReportComments";
 import LiveDefectsSection from "../components/dailyReport/LiveDefectsSection";
 import { useTwinFactories } from "../hooks/useTwinFactories";
@@ -288,6 +289,22 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
     savedScroll.current = scrollRef.current?.scrollTop || 0;
     setOpenId(id);
   };
+  // Marking a card checked needs a comment (what was done), so everyone can see it in the thread.
+  const [checkPrompt, setCheckPrompt] = useState(null); // finding id waiting for its comment
+  const [commentsTick, setCommentsTick] = useState(0);
+  const closeCheckPrompt = useCallback(() => setCheckPrompt(null), []);
+  const requestToggleCheck = (id) => {
+    if (checked.has(id)) toggleCheck(id);
+    else setCheckPrompt(id);
+  };
+  const confirmCheck = async (body) => {
+    const id = checkPrompt;
+    const who = currentAdmin();
+    await addReportComment({ date, findingId: id, text: body, by: who.by, role: who.role, title: texts.get(id)?.title || "" });
+    setCommentsTick((n) => n + 1);
+    setCheckPrompt(null);
+    if (!checked.has(id)) toggleCheck(id);
+  };
   const toggleCheck = (id) => {
     const next = new Set(checked);
     const nowChecked = !next.has(id);
@@ -506,8 +523,8 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
           date={longDate(date, isJa)}
           checked={checked.has(openFinding.id)}
           checkInfo={activity[openFinding.id]?.check || null}
-          comments={<ReportComments date={date} findingId={openFinding.id} title={texts.get(openFinding.id)?.title || ""} isJa={isJa} onChanged={loadActivity} />}
-          onToggleCheck={() => toggleCheck(openFinding.id)}
+          comments={<ReportComments date={date} findingId={openFinding.id} title={texts.get(openFinding.id)?.title || ""} isJa={isJa} onChanged={loadActivity} refreshKey={commentsTick} />}
+          onToggleCheck={() => requestToggleCheck(openFinding.id)}
           onClose={closeDetail}
           onOpenRecord={(r) => openRecord(r)}
           onOpenLeader={(name, fac) => setLeaderView({ name, factory: fac })}
@@ -516,7 +533,16 @@ function DailyReportView({ date, today, factory, setDate, setFactory, initialOpe
           onOpenGroup={(g) => setRecordsView({ kind: "group", ...g })}
           onOpenCalc={(item, unit) => setCalcView({ item, unit })}
           onOpenDay={setDayView}
-          escDisabled={Boolean(modalRecord || leaderView || stopCall || bypassView || recordsView || calcView || dayView)}
+          escDisabled={Boolean(checkPrompt || modalRecord || leaderView || stopCall || bypassView || recordsView || calcView || dayView)}
+        />
+      )}
+
+      {checkPrompt && (
+        <CheckCommentModal
+          title={texts.get(checkPrompt)?.title || ""}
+          isJa={isJa}
+          onCancel={closeCheckPrompt}
+          onConfirm={confirmCheck}
         />
       )}
 

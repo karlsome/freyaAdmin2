@@ -26,7 +26,7 @@ function initials(name) {
  * Saved in Sasaki_Coating_MasterDB.freyaAdmin2Logs (type "reportComment"). Writers can remove their own comment
  * (kept in the log with deletedAt). Also shows who checked / unchecked the card and when.
  */
-export default function ReportComments({ date, findingId, title, isJa, onChanged }) {
+export default function ReportComments({ date, findingId, title, isJa, onChanged, refreshKey = 0 }) {
   const [comments, setComments] = useState([]);
   const [checkHistory, setCheckHistory] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -45,7 +45,7 @@ export default function ReportComments({ date, findingId, title, isJa, onChanged
     load();
     const timer = setInterval(load, POLL_MS);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [load, refreshKey]);
 
   async function send() {
     const body = text.trim();
