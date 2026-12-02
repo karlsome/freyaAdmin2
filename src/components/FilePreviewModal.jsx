@@ -11,7 +11,8 @@ function isPdfUrl(url) {
   return /\.pdf$/i.test(url.split("?")[0]);
 }
 
-export default function FilePreviewModal({ url, name, onClose }) {
+// kind ("image" | "pdf" | "video") is for URLs without a file extension, e.g. blob: URLs.
+export default function FilePreviewModal({ url, name, kind, onClose }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const fileURL = String(url || "").trim();
@@ -45,14 +46,14 @@ export default function FilePreviewModal({ url, name, onClose }) {
           </div>
 
           <div className="flex flex-1 items-center justify-center bg-black/25 p-4 sm:p-6 w-full min-h-0 overflow-hidden">
-            {isVideoUrl(fileURL) ? (
+            {kind === "video" || (!kind && isVideoUrl(fileURL)) ? (
               <video
                 src={fileURL}
                 controls
                 autoPlay
                 className="max-h-full max-w-full rounded-[24px] object-contain shadow-2xl"
               />
-            ) : isPdfUrl(fileURL) ? (
+            ) : kind === "pdf" || (!kind && isPdfUrl(fileURL)) ? (
               <iframe 
                 src={fileURL} 
                 className="w-full h-full rounded-[24px] shadow-2xl bg-white" 

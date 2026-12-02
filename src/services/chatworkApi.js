@@ -54,5 +54,39 @@ export function uploadChatworkFile(roomId, file, message = "") {
 }
 export const fetchChatworkFile = (roomId, fileId) => call(`rooms/${roomId}/files/${fileId}`);
 
+// Image/PDF bytes for in-panel thumbnails and preview, as an object URL. Kept for the page's lifetime so
+// re-renders and polls never download a picture twice; at most 3 downloads run at once.
+const fileUrlCache = new Map(); // `${roomId}:${fileId}` → Promise<string>
+let active = 0;
+const waiting = [];
+async function slot(fn) {
+  if (active >= 3) await new Promise((r) => waiting.push(r));
+  active += 1;
+  try {
+    return await fn();
+  } finally {
+    active -= 1;
+    waiting.shift()?.();
+  }
+}
+export function fetchChatworkFileUrl(roomId, fileId) {
+  const key = `${roomId}:${fileId}`;
+  if (!fileUrlCache.has(key)) {
+    const p = slot(async () => {
+      const token = chatworkSessionToken();
+      if (!token) throw Object.assign(new Error("Sign in again to use Chatwork"), { code: "no_session" });
+      const res = await fetch(`${BASE_URL}api/chatwork/rooms/${roomId}/files/${fileId}/content`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw Object.assign(new Error(data.error || `Chatwork ${res.status}`), { status: res.status, code: data.code || "" });
+      }
+      return URL.createObjectURL(await res.blob());
+    });
+    p.catch(() => fileUrlCache.delete(key)); // let a later render retry
+    fileUrlCache.set(key, p);
+  }
+  return fileUrlCache.get(key);
+}
+
 export const chatworkRoomUrl = (roomId) => `https://www.chatwork.com/#!rid${roomId}`;
 export const chatworkMessageUrl = (roomId, messageId) => `https://www.chatwork.com/#!rid${roomId}-${messageId}`;

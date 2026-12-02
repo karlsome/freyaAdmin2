@@ -10,6 +10,7 @@ import {
   sendChatworkMessage,
   uploadChatworkFile,
 } from "../../services/chatworkApi";
+import FilePreviewModal from "../FilePreviewModal";
 import { ChatworkBody } from "./chatworkBody";
 import { EMOTICON_LIST, QUICK_REPLIES } from "./chatworkEmoticons";
 import { Avatar } from "./chatworkShared";
@@ -252,6 +253,8 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
     }
   }
 
+  const [preview, setPreview] = useState(null); // { url, name, kind }
+
   const others = members.filter((p) => String(p.account_id) !== String(me?.accountId));
 
   return (
@@ -320,7 +323,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                       )}
                       <div className="flex items-start">
                         <div lang="ja" className={`cw-bubble ${mine ? "cw-bubble--mine" : ""} min-w-0 max-w-full whitespace-pre-wrap break-words rounded-[16px] px-3.5 py-2`}>
-                          <ChatworkBody body={m.body} isJa={isJa} nameOf={nameOf} timeOf={timeOf} onOpenFile={openFile} />
+                          <ChatworkBody body={m.body} isJa={isJa} nameOf={nameOf} timeOf={timeOf} onOpenFile={openFile} roomId={roomId} onPreviewFile={setPreview} />
                           {m.update_time > 0 && <span className="ml-1 text-[11px] text-[var(--text-muted)]">{isJa ? "（編集済）" : "(edited)"}</span>}
                         </div>
                         {/* Floats over the row (top right) so the bubble can use the full width. */}
@@ -547,6 +550,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
           {sendError && <p className="mt-1.5 pl-1 text-[12px] font-semibold text-[var(--status-defect)]">{sendError}</p>}
         </div>
       )}
+      {preview && <FilePreviewModal url={preview.url} name={preview.name} kind={preview.kind} onClose={() => setPreview(null)} />}
     </div>
   );
 }

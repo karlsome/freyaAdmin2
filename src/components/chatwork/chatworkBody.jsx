@@ -1,6 +1,7 @@
 /** Renders a parsed Chatwork message body as React. Text is never injected as HTML. */
 import { parseChatworkBody } from "./chatworkParse";
 import { replaceEmoticons } from "./chatworkEmoticons";
+import ChatworkAttachment from "./ChatworkAttachment";
 
 function Linkified({ text }) {
   const out = [];
@@ -28,7 +29,7 @@ function nameFollows(next, name) {
 
 const pill = "mr-1 inline-flex items-center gap-0.5 rounded-[4px] px-1.5 py-px align-[1px] text-[11px] font-bold leading-[18px] tracking-[0.02em]";
 
-export function ChatworkBody({ body, isJa, nameOf, timeOf, onOpenFile }) {
+export function ChatworkBody({ body, isJa, nameOf, timeOf, onOpenFile, roomId, onPreviewFile }) {
   const render = (node, keyBase = "n") => {
     const kids = node.children;
     return kids.map((c, i) => {
@@ -110,16 +111,7 @@ export function ChatworkBody({ body, isJa, nameOf, timeOf, onOpenFile }) {
         case "download": {
           const name = c.children.filter((x) => typeof x === "string").join("").trim() || (isJa ? "ファイル" : "File");
           return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => onOpenFile?.(c.fileId)}
-              className="my-1 flex max-w-full items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-left text-[12.5px] font-semibold text-[var(--text-primary)] hover:border-[var(--freya-blue)]"
-            >
-              <span className="material-symbols-outlined text-[var(--freya-blue)]" style={{ fontSize: 18 }}>description</span>
-              <span className="min-w-0 truncate">{name}</span>
-              <span className="material-symbols-outlined ml-auto text-[var(--text-muted)]" style={{ fontSize: 16 }}>download</span>
-            </button>
+            <ChatworkAttachment key={key} roomId={roomId} fileId={c.fileId} label={name} isJa={isJa} onDownload={onOpenFile} onPreview={onPreviewFile} />
           );
         }
         default:
