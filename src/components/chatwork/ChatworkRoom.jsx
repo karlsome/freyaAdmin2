@@ -347,13 +347,13 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                           <span className="flex-shrink-0 text-[11.5px] text-[var(--text-muted)]">{clock(m.send_time)}</span>
                         </div>
                       )}
-                      <div className="flex items-start">
+                      <div className="relative flex items-start">
                         <div lang="ja" className={`cw-bubble ${mine ? "cw-bubble--mine" : ""} min-w-0 max-w-full whitespace-pre-wrap break-words rounded-[16px] px-3.5 py-2`}>
                           <ChatworkBody body={m.body} isJa={isJa} nameOf={nameOf} timeOf={timeOf} onOpenFile={openFile} roomId={roomId} onPreviewFile={setPreview} />
                           {m.update_time > 0 && <span className="ml-1 text-[11px] text-[var(--text-muted)]">{isJa ? "（編集済）" : "(edited)"}</span>}
                         </div>
-                        {/* Floats over the row (top right) so the bubble can use the full width. */}
-                        <div className={`absolute right-0 top-0 z-[1] flex gap-0.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] p-0.5 shadow-[var(--shadow-1)] group-hover:visible focus-within:visible ${quickFor === m.message_id ? "visible" : "invisible"}`}>
+                        {/* Floats over the bottom-right edge of the message so the bubble can use the full width. */}
+                        <div className={`absolute bottom-0 right-1 z-[1] translate-y-1/2 flex gap-0.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] p-0.5 shadow-[var(--shadow-1)] group-hover:visible focus-within:visible ${quickFor === m.message_id ? "visible" : "invisible"}`}>
                           {room.role !== "readonly" && (
                             <button
                               type="button"
