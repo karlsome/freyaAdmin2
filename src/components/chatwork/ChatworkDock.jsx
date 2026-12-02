@@ -356,10 +356,10 @@ export default function ChatworkDock({ onSignOut }) {
 
       {open && (
         <aside
-          className="chatwork-panel fixed bottom-0 right-0 top-16 z-[45] flex w-full flex-col border-l border-[var(--border)] bg-[var(--surface-raised)] shadow-[var(--shadow-2)] sm:w-[440px]"
+          className="chatwork-panel fixed bottom-0 right-0 top-16 z-[45] flex w-full flex-col overflow-hidden border-[var(--border-strong)] bg-[var(--surface-raised)] sm:bottom-3 sm:right-3 sm:top-[76px] sm:w-[440px] sm:rounded-[14px] sm:border"
           aria-label="Chatwork"
         >
-          <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3">
+          <div className="flex items-center gap-3 border-b border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--border)] bg-white">
               <img src={CHATWORK_ICON} alt="" className="h-6 w-6 select-none" draggable="false" />
             </span>

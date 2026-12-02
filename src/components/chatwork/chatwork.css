@@ -32,6 +32,16 @@
 
 .chatwork-panel {
   animation: chatwork-slide-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Floats above the page: strong, soft shadow so the white panel never blends into a white page. */
+  box-shadow:
+    0 24px 60px -12px rgba(15, 23, 42, 0.28),
+    0 8px 20px -6px rgba(15, 23, 42, 0.14),
+    -1px 0 0 rgba(15, 23, 42, 0.04);
+}
+.dark .chatwork-panel {
+  box-shadow:
+    0 24px 60px -12px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
 }
 .chatwork-bubble {
   animation: chatwork-pop 200ms ease-out;
