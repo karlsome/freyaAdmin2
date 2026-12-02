@@ -172,7 +172,7 @@ export function ProjectZoomSlider({ value, onChange }) {
   const { t } = useLanguage();
 
   return (
-    <div className="fixed bottom-5 right-5 z-[300] flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 shadow-lg">
+    <div className="fixed bottom-5 right-[92px] z-[300] flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 shadow-lg">
       <button
         type="button"
         onClick={() => onChange(Math.max(PROJECT_ZOOM_MIN, value - 20))}
