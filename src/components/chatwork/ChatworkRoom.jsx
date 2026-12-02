@@ -16,6 +16,8 @@ import ChatworkProfileCard from "./ChatworkProfileCard";
 import { ChatworkBody } from "./chatworkBody";
 import { isFileOnlyBody } from "./chatworkParse";
 import { isCadKind, previewableFiles } from "./chatworkFiles";
+import ChatworkTranslation from "./ChatworkTranslation";
+import { readTranslateTo, TRANSLATE_LANGS, writeTranslateTo } from "./chatworkTranslate";
 import ScnaNcPreviewModal from "../scna/ScnaNcPreviewModal";
 import { parsePce } from "../../utils/pceParser";
 import { decodeDxf, parseDxf } from "../../utils/dxfParser";
@@ -368,6 +370,22 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
     [roomId]
   );
   const [profile, setProfile] = useState(null); // { person, anchor }
+  const [translateTo, setTranslateTo] = useState(readTranslateTo); // "" = off
+  const [langMenu, setLangMenu] = useState(false);
+  const langMenuRef = useRef(null);
+  useEffect(() => {
+    if (!langMenu) return undefined;
+    const onDown = (e) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target)) setLangMenu(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [langMenu]);
+  const chooseLang = (code) => {
+    writeTranslateTo(code);
+    setTranslateTo(code);
+    setLangMenu(false);
+  };
   const openProfile = (account, e) => {
     const member = members.find((p) => String(p.account_id) === String(account.account_id));
     setProfile({ person: { ...account, ...member }, anchor: e.currentTarget.getBoundingClientRect() });
@@ -386,6 +404,45 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
           <div className="truncate text-[14px] font-semibold text-[var(--text-primary)]">{room.name}</div>
           {members.length > 0 && room.type === "group" && (
             <div className="text-[11.5px] text-[var(--text-muted)]">{isJa ? `${members.length}人` : `${members.length} members`}</div>
+          )}
+        </div>
+        <div ref={langMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setLangMenu((v) => !v)}
+            title={isJa ? "翻訳" : "Translate"}
+            aria-label={isJa ? "翻訳" : "Translate"}
+            aria-expanded={langMenu}
+            className={`flex h-8 items-center gap-1 rounded-[6px] px-1.5 text-[12px] font-bold ${translateTo ? "bg-[var(--freya-blue-subtle)] text-[var(--freya-blue)]" : "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"}`}
+          >
+            <span className="material-symbols-outlined" style={{ fontSize: 18 }}>translate</span>
+            {translateTo && <span>{translateTo.split("-")[0].toUpperCase()}</span>}
+          </button>
+          {langMenu && (
+            <div role="menu" className="absolute right-0 top-full z-20 mt-1 w-[210px] overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] py-1 shadow-[var(--shadow-2)]">
+              <p className="px-3 pb-1 pt-1.5 text-[11px] leading-snug text-[var(--text-muted)]">
+                {isJa ? "画面に表示されたメッセージだけを翻訳します" : "Only messages you scroll to are translated"}
+              </p>
+              {TRANSLATE_LANGS.map((l) => (
+                <button
+                  key={l.code}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={translateTo === l.code}
+                  onClick={() => chooseLang(l.code)}
+                  className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-[13px] hover:bg-[var(--surface-hover)] ${translateTo === l.code ? "font-bold text-[var(--freya-blue)]" : "text-[var(--cw-text)]"}`}
+                >
+                  {l.label}
+                  {translateTo === l.code && <span className="material-symbols-outlined" style={{ fontSize: 16 }}>check</span>}
+                </button>
+              ))}
+              {translateTo && (
+                <button type="button" role="menuitem" onClick={() => chooseLang("")} className="mt-1 flex w-full items-center gap-1.5 border-t border-[var(--border)] px-3 py-2 text-left text-[12.5px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]">
+                  <span className="material-symbols-outlined" style={{ fontSize: 16 }}>translate_off</span>
+                  {isJa ? "翻訳をオフ" : "Turn translation off"}
+                </button>
+              )}
+            </div>
           )}
         </div>
         <a
@@ -481,6 +538,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                           </a>
                         </div>
                       </div>
+                      {translateTo && !fileOnly && <ChatworkTranslation messageId={m.message_id} body={m.body} target={translateTo} isJa={isJa} />}
                       {quickFor === m.message_id && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           {QUICK_REPLIES.map((q) => (

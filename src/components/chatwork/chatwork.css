@@ -114,9 +114,6 @@ body:has(.twin-drawer) .chatwork-bubble {
   padding-bottom: 0.5rem;
   background: var(--cw-for-me);
 }
-.cw-row--for-me .cw-bubble:not(.cw-bubble--mine) {
-  background: var(--surface-raised, #ffffff);
-}
 .cw-pill-to {
   background: var(--cw-pill-to-bg);
   color: var(--cw-pill-to-text);
