@@ -20,6 +20,7 @@ const STATUS_POLL_CLOSED_MS = 60 * 1000;
 const STATUS_POLL_OPEN_MS = 20 * 1000;
 const ROOMS_POLL_MS = 20 * 1000;
 const OPEN_KEY = "chatwork.panel";
+const CHATWORK_ICON = `${import.meta.env.BASE_URL}chatwork-icon.png`; // official app icon (public/)
 
 function readPanel() {
   try {
@@ -341,9 +342,9 @@ export default function ChatworkDock({ onSignOut }) {
           onClick={() => setOpen(true)}
           aria-label={isJa ? `Chatwork（未読 ${unread}件）` : `Chatwork (${unread} unread)`}
           title="Chatwork"
-          className="chatwork-bubble fixed bottom-5 right-5 z-[45] flex h-14 w-14 items-center justify-center rounded-full bg-[var(--freya-blue)] text-white shadow-[var(--shadow-2)] hover:bg-[var(--freya-blue-hover)] hover:scale-105"
+          className="chatwork-bubble fixed bottom-5 right-5 z-[45] flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border)] bg-white shadow-[var(--shadow-2)] hover:scale-105"
         >
-          <span className="material-symbols-outlined" style={{ fontSize: 26 }}>forum</span>
+          <img src={CHATWORK_ICON} alt="" className="h-8 w-8 select-none" draggable="false" />
           {unread > 0 && (
             <span className={`freya-tabular absolute -right-1 -top-1 flex h-[22px] min-w-[22px] items-center justify-center rounded-full border-2 border-[var(--page-bg)] px-1 text-[11px] font-bold text-white bg-[var(--status-defect)]`}>
               {badge}
@@ -359,8 +360,8 @@ export default function ChatworkDock({ onSignOut }) {
           aria-label="Chatwork"
         >
           <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-[8px] bg-[var(--freya-blue-subtle)] text-[var(--freya-blue)]">
-              <span className="material-symbols-outlined" style={{ fontSize: 20 }}>forum</span>
+            <span className="flex h-9 w-9 items-center justify-center rounded-[8px] border border-[var(--border)] bg-white">
+              <img src={CHATWORK_ICON} alt="" className="h-6 w-6 select-none" draggable="false" />
             </span>
             <div className="min-w-0 flex-1">
               <div className="text-[15px] font-semibold leading-tight text-[var(--text-primary)]">Chatwork</div>
