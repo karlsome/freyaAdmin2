@@ -4,7 +4,7 @@
  */
 
 const TAG_RE =
-  /\[(\/?)(qt|info|title|url)\]|\[code\]|\[download:(\d+)\]|\[\/download\]|\[qtmeta aid=(\d+)(?: time=(\d+))?\]|\[To:(\d+)\]|\[rp aid=(\d+) to=(\d+)-(\d+)\]|\[toall\]|\[hr\]|\[(picon|pname|piconname):(\d+)\]|\[preview id=\d+ ht=\d+\]|\[deleted\]/g;
+  /\[(\/?)(qt|info|title|url)\]|\[code\]|\[download:(\d+)\]|\[\/download\]|\[qtmeta aid=(\d+)(?: time=(\d+))?\]|\[To:(\d+)\]|\[rp aid=(\d+) to=(\d+)-(\d+)\]|\[toall\]|\[hr\]|\[(picon|pname|piconname):(\d+)\]|\[preview id=\d+ ht=\d+\]|\[deleted\]|\[dtext:(\w+)\]/g;
 
 /** Parses into a small tree: { type, children, ... } and plain strings. */
 export function parseChatworkBody(body) {
@@ -58,6 +58,8 @@ export function parseChatworkBody(body) {
       top().children.push({ type: "toall" });
     } else if (tag === "[hr]") {
       top().children.push({ type: "hr" });
+    } else if (m[12]) {
+      top().children.push({ type: "dtext", key: m[12] });
     } else if (m[10]) {
       top().children.push({ type: "person", aid: m[11], withIcon: m[10] !== "pname" });
     }

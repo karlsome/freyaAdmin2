@@ -2,18 +2,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   chatworkMessageUrl,
   chatworkRoomUrl,
+  CHATWORK_MAX_FILE_BYTES,
   fetchChatworkFile,
   fetchChatworkMembers,
   fetchChatworkMessages,
   markChatworkRead,
   sendChatworkMessage,
+  uploadChatworkFile,
 } from "../../services/chatworkApi";
 import { ChatworkBody } from "./chatworkBody";
-import { QUICK_REPLIES } from "./chatworkEmoticons";
+import { EMOTICON_LIST, QUICK_REPLIES } from "./chatworkEmoticons";
 import { Avatar } from "./chatworkShared";
 import { usePoll } from "./chatworkUtils";
 
 const POLL_MS = 6000;
+
+function fmtSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
 
 function dayKey(sec) {
   return new Date(sec * 1000).toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo" });
@@ -41,6 +49,22 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
   const [toOpen, setToOpen] = useState(false);
   const [quickFor, setQuickFor] = useState(null); // message_id whose quick replies are showing
   const [quickSending, setQuickSending] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [files, setFiles] = useState([]); // File objects waiting to be sent
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef(null);
+  const composerRef = useRef(null);
+  useEffect(() => {
+    if (!emojiOpen && !toOpen) return undefined;
+    const onDown = (e) => {
+      if (composerRef.current && !composerRef.current.contains(e.target)) {
+        setEmojiOpen(false);
+        setToOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [emojiOpen, toOpen]);
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const stickToBottom = useRef(true);
@@ -110,22 +134,74 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
       el.selectionStart = el.selectionEnd = el.value.length;
     });
   };
+  const insertAtCursor = (snippet) => {
+    const el = inputRef.current;
+    const start = el ? el.selectionStart : text.length;
+    const end = el ? el.selectionEnd : text.length;
+    const next = text.slice(0, start) + snippet + text.slice(end);
+    setText(next);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      el.selectionStart = el.selectionEnd = start + snippet.length;
+    });
+  };
+  const pickEmoji = async (e, code) => {
+    // Like Chatwork: ⌘/Ctrl + click sends the emoticon right away.
+    if (e.metaKey || e.ctrlKey) {
+      setEmojiOpen(false);
+      setSendError("");
+      try {
+        await sendChatworkMessage(roomId, code);
+        stickToBottom.current = true;
+        await loadMessages();
+      } catch (err) {
+        sendFailed(err);
+      }
+      return;
+    }
+    setEmojiOpen(false);
+    insertAtCursor(code);
+  };
+  const addFiles = (list) => {
+    const picked = Array.from(list || []);
+    if (!picked.length) return;
+    const tooBig = picked.filter((f) => f.size > CHATWORK_MAX_FILE_BYTES);
+    const ok = picked.filter((f) => f.size <= CHATWORK_MAX_FILE_BYTES);
+    setSendError(tooBig.length ? (isJa ? `5MBを超えるファイルは送れません：${tooBig.map((f) => f.name).join("、")}` : `Files over 5 MB can't be sent: ${tooBig.map((f) => f.name).join(", ")}`) : "");
+    setFiles((cur) => [...cur, ...ok].slice(0, 10));
+    inputRef.current?.focus();
+  };
   const reply = (m) => insert(`[rp aid=${m.account.account_id} to=${roomId}-${m.message_id}]${m.account.name}${isJa ? "さん" : ""}\n`);
   const quote = (m) => insert(`[qt][qtmeta aid=${m.account.account_id} time=${m.send_time}]${m.body}[/qt]\n`);
   const mention = (p) => insert(`[To:${p.account_id}]${p.name}${isJa ? "さん" : ""}\n`);
 
   const sendFailed = (e) => {
-    setSendError(e.code === "rate_limited" ? (isJa ? "送信が多すぎます。少し待ってから送ってください。" : "Too many messages — wait a few seconds and send again.") : e.message);
+    setSendError(
+      e.code === "rate_limited"
+        ? isJa ? "送信が多すぎます。少し待ってから送ってください。" : "Too many messages — wait a few seconds and send again."
+        : e.code === "too_large" ? (isJa ? "5MBを超えるファイルは送れません" : "Files over 5 MB can't be sent") : e.message
+    );
     onError?.(e);
   };
 
   async function send() {
     const body = text.trim();
-    if (!body || sending) return;
+    if ((!body && !files.length) || sending) return;
     setSending(true);
+    setEmojiOpen(false);
     setSendError("");
     try {
-      await sendChatworkMessage(roomId, body);
+      if (files.length) {
+        // One upload per file (Chatwork's API); the typed text goes with the first file.
+        const queue = [...files];
+        for (let i = 0; i < queue.length; i += 1) {
+          await uploadChatworkFile(roomId, queue[i], i === 0 ? body : "");
+          setFiles((cur) => cur.filter((f) => f !== queue[i]));
+        }
+      } else {
+        await sendChatworkMessage(roomId, body);
+      }
       setText("");
       stickToBottom.current = true;
       await loadMessages();
@@ -305,7 +381,44 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
           {isJa ? "このチャットは閲覧のみです" : "This chat is read-only for you"}
         </div>
       ) : (
-        <div className="relative border-t border-[var(--border)] px-3 pb-3 pt-2">
+        <div
+          ref={composerRef}
+          className={`relative border-t px-3 pb-3 pt-2 ${dragOver ? "border-[var(--freya-blue)] bg-[var(--freya-blue-subtle)]" : "border-[var(--border)]"}`}
+          onDragOver={(e) => {
+            if (!e.dataTransfer?.types?.includes("Files")) return;
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false);
+          }}
+          onDrop={(e) => {
+            if (!e.dataTransfer?.files?.length) return;
+            e.preventDefault();
+            setDragOver(false);
+            addFiles(e.dataTransfer.files);
+          }}
+        >
+          {emojiOpen && (
+            <div className="absolute bottom-full left-3 mb-1 w-[300px] overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] shadow-[var(--shadow-2)]">
+              <div className="grid grid-cols-7 gap-0.5 p-2">
+                {EMOTICON_LIST.map((x) => (
+                  <button
+                    key={x.code}
+                    type="button"
+                    title={x.code}
+                    onClick={(e) => pickEmoji(e, x.code)}
+                    className="flex h-9 w-9 items-center justify-center rounded-[6px] text-[20px] leading-none transition hover:bg-[var(--surface-hover)] hover:scale-110"
+                  >
+                    {x.emoji}
+                  </button>
+                ))}
+              </div>
+              <div className="border-t border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 text-center text-[11.5px] text-[var(--text-muted)]">
+                {isJa ? "⌘ / Ctrl + クリックですぐ送信" : "⌘ / Ctrl + click to send right away"}
+              </div>
+            </div>
+          )}
           {toOpen && others.length > 0 && (
             <div className="absolute bottom-full left-3 right-3 mb-1 max-h-56 overflow-y-auto rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] py-1 shadow-[var(--shadow-2)]">
               {others.map((p) => (
@@ -319,27 +432,88 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
           <div className="mb-1.5 flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setToOpen((v) => !v)}
+              onClick={() => {
+                setToOpen((v) => !v);
+                setEmojiOpen(false);
+              }}
               disabled={others.length === 0}
               className={`inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] font-semibold disabled:opacity-40 ${toOpen ? "bg-[var(--freya-blue-subtle)] text-[var(--freya-blue)]" : "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"}`}
             >
               <span className="material-symbols-outlined" style={{ fontSize: 16 }}>alternate_email</span>
               To
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEmojiOpen((v) => !v);
+                setToOpen(false);
+              }}
+              title={isJa ? "絵文字" : "Emoticons"}
+              aria-label={isJa ? "絵文字" : "Emoticons"}
+              className={`inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] font-semibold disabled:opacity-40 ${emojiOpen ? "bg-[var(--freya-blue-subtle)] text-[var(--freya-blue)]" : "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"}`}
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: 18 }}>sentiment_satisfied</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title={isJa ? "ファイルを添付（5MBまで）" : "Attach files (up to 5 MB)"}
+              aria-label={isJa ? "ファイルを添付" : "Attach files"}
+              className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] font-semibold disabled:opacity-40 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: 18 }}>attach_file</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                addFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
           </div>
+          {files.length > 0 && (
+            <ul className="mb-2 flex flex-wrap gap-1.5">
+              {files.map((f, i) => (
+                <li key={`${f.name}-${i}`} className="flex max-w-full items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] py-1 pl-2 pr-1 text-[12px]">
+                  <span className="material-symbols-outlined text-[var(--freya-blue)]" style={{ fontSize: 16 }}>{f.type.startsWith("image/") ? "image" : "description"}</span>
+                  <span className="min-w-0 max-w-[180px] truncate font-semibold text-[var(--text-primary)]">{f.name}</span>
+                  <span className="flex-shrink-0 text-[var(--text-muted)]">{fmtSize(f.size)}</span>
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => setFiles((cur) => cur.filter((x) => x !== f))}
+                    aria-label={isJa ? "外す" : "Remove"}
+                    className="flex h-5 w-5 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                  >
+                    <span className="material-symbols-outlined" style={{ fontSize: 14 }}>close</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="flex items-end gap-2 rounded-[18px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 focus-within:border-[var(--freya-blue)]">
             <textarea
               ref={inputRef}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onPaste={(e) => {
+                if (e.clipboardData?.files?.length) {
+                  e.preventDefault();
+                  addFiles(e.clipboardData.files);
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   send();
                 }
-                if (e.key === "Escape" && toOpen) {
+                if (e.key === "Escape" && (toOpen || emojiOpen)) {
                   e.preventDefault();
                   setToOpen(false);
+                  setEmojiOpen(false);
                 }
               }}
               rows={1}
@@ -351,13 +525,16 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
             <button
               type="button"
               onClick={send}
-              disabled={!text.trim() || sending}
+              disabled={(!text.trim() && !files.length) || sending}
               aria-label={isJa ? "送信" : "Send"}
               className="mb-0.5 flex h-8 w-8 items-center justify-center rounded-full text-[var(--freya-blue)] hover:bg-[var(--freya-blue-subtle)] disabled:opacity-40"
             >
               <span className="material-symbols-outlined" style={{ fontSize: 20 }}>send</span>
             </button>
           </div>
+          {sending && files.length > 0 && (
+            <p className="mt-1.5 pl-1 text-[12px] text-[var(--text-muted)]">{isJa ? "アップロード中…" : "Uploading…"}</p>
+          )}
           {sendError && <p className="mt-1.5 pl-1 text-[12px] font-semibold text-[var(--status-defect)]">{sendError}</p>}
         </div>
       )}

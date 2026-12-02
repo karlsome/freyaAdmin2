@@ -62,6 +62,12 @@ export function ChatworkBody({ body, isJa, nameOf, timeOf, onOpenFile }) {
               {nameFollows(kids[i + 1], nameOf(c.aid)) ? (isJa ? "返信" : "Re") : isJa ? `${nameOf(c.aid) || c.aid} へ返信` : `Re: ${nameOf(c.aid) || c.aid}`}
             </span>
           );
+        case "dtext": {
+          // Chatwork system phrases, e.g. the title of a file post.
+          const DTEXT = { file_uploaded: ["ファイルをアップロードしました", "Uploaded a file"], chatroom_chat_edited: ["チャット情報を変更しました", "Changed the chat info"], task_added: ["タスクを追加しました", "Added a task"], task_done: ["タスクを完了しました", "Completed a task"] };
+          const t = DTEXT[c.key];
+          return t ? <span key={key}>{isJa ? t[0] : t[1]}</span> : null;
+        }
         case "person":
           return <span key={key} className="font-semibold">{nameOf(c.aid) || c.aid}</span>;
         case "hr":
