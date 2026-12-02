@@ -6,6 +6,8 @@ import { readChecked, useDailyReportCount, todayLocal } from "../hooks/useDailyR
 import { CATEGORY_META, SEVERITY_META, describeFinding, findingMachines } from "../utils/dailyReportText";
 import "./dailyReport/dailyReport.css";
 import useEscapeClose from "../hooks/useEscapeClose";
+import { setAttention, useAttention } from "../utils/attention";
+import { playNotifySound } from "../utils/notifySound";
 
 const PAGE_SIZE = 15;
 
@@ -25,6 +27,8 @@ export default function NotificationBell() {
   useEffect(() => {
     if (newTick <= lastTick.current) return undefined;
     lastTick.current = newTick;
+    setAttention("bell", true); // pulse until the bell is pressed
+    playNotifySound("bell");
     const start = setTimeout(() => setShake(newTick), 0);
     const stop = setTimeout(() => setShake(0), 1300);
     return () => {
@@ -56,7 +60,9 @@ export default function NotificationBell() {
       .finally(() => setLoading(false));
   };
 
+  const pulse = useAttention("bell");
   const toggle = () => {
+    setAttention("bell", false);
     const next = !open;
     setOpen(next);
     if (next) loadPage(0); // always start from the first 15 when opened
@@ -94,6 +100,7 @@ export default function NotificationBell() {
         aria-expanded={open}
         aria-haspopup="true"
       >
+        {pulse && <span className="bell-pulse pointer-events-none absolute inset-0 rounded-xl" aria-hidden="true" />}
         <span key={shake} className={`material-symbols-outlined ${shake ? "bell-shake" : ""}`}>{shake ? "notifications_active" : "notifications"}</span>
         {count > 0 && (
           <span className="absolute top-0.5 right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-on-primary text-[10px] font-bold leading-[18px] text-center tabular-nums shadow-sm">

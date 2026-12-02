@@ -14,6 +14,7 @@ import ChatworkRoom from "./ChatworkRoom";
 import { Avatar } from "./chatworkShared";
 import { relativeTime, usePoll } from "./chatworkUtils";
 import { isChatworkSoundOn, playChatworkChime, setChatworkSoundOn } from "./chatworkSound";
+import { setAttention, useAttention } from "../../utils/attention";
 import "./chatwork.css";
 
 const STATUS_POLL_CLOSED_MS = 60 * 1000;
@@ -51,6 +52,11 @@ export default function ChatworkDock({ onSignOut }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(isChatworkSoundOn);
   const lastUnread = useRef(null);
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  const pulse = useAttention("chatwork");
   const popupTimer = useRef(null);
   const hasSession = Boolean(chatworkSessionToken());
 
@@ -97,7 +103,10 @@ export default function ChatworkDock({ onSignOut }) {
       fetchChatworkStatus()
         .then((s) => {
           // Chime when the unread count goes up (new message somewhere), not on the first check.
-          if (lastUnread.current !== null && s.unread_num > lastUnread.current) playChatworkChime();
+          if (lastUnread.current !== null && s.unread_num > lastUnread.current) {
+            playChatworkChime();
+            if (!openRef.current) setAttention("chatwork", true); // pulse the bubble until it is pressed
+          }
           lastUnread.current = s.unread_num;
           setStatus(s);
         })
@@ -206,7 +215,6 @@ export default function ChatworkDock({ onSignOut }) {
   if (!configured) return null;
 
   const unread = status?.unread_num || 0;
-  const mentions = status?.mention_num || 0;
   const badge = unread > 99 ? "99+" : String(unread);
 
   const filters = [
@@ -348,7 +356,10 @@ export default function ChatworkDock({ onSignOut }) {
       {!open && (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setAttention("chatwork", false);
+            setOpen(true);
+          }}
           aria-label={isJa ? `Chatwork（未読 ${unread}件）` : `Chatwork (${unread} unread)`}
           title="Chatwork"
           className="chatwork-bubble fixed bottom-5 right-5 z-[45] flex h-14 w-14 items-center justify-center rounded-full border border-[var(--border)] bg-white shadow-[var(--shadow-2)] hover:scale-105"
@@ -359,7 +370,7 @@ export default function ChatworkDock({ onSignOut }) {
               {badge}
             </span>
           )}
-          {mentions > 0 && <span className="chatwork-bubble-ping absolute inset-0 rounded-full" aria-hidden="true" />}
+          {pulse && <span className="chatwork-bubble-ping absolute inset-0 rounded-full" aria-hidden="true" />}
         </button>
       )}
 
