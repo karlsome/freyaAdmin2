@@ -81,7 +81,8 @@ function niceStep(minMm) {
 
 const num = (v) => Math.round(v * 100) / 100;
 
-export default function ScnaNcProgramPreview({ points, height = "380px" }) {
+// initial (optional): starting toggles, e.g. { numbers: false, arrows: false, penUp: false, table: false } for CAD drawings.
+export default function ScnaNcProgramPreview({ points, height = "380px", initial }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const wrapRef = useRef(null);
@@ -89,14 +90,14 @@ export default function ScnaNcProgramPreview({ points, height = "380px" }) {
   const dragRef = useRef(null);
   const [size, setSize] = useState({ w: 600, h: 380 });
   const [view, setView] = useState(null); // { cx, cy, scale } scale = mm per pixel; null = fit
-  const [showNumbers, setShowNumbers] = useState(true);
-  const [showArrows, setShowArrows] = useState(true);
-  const [showPenUp, setShowPenUp] = useState(true);
+  const [showNumbers, setShowNumbers] = useState(initial?.numbers ?? true);
+  const [showArrows, setShowArrows] = useState(initial?.arrows ?? true);
+  const [showPenUp, setShowPenUp] = useState(initial?.penUp ?? true);
   const [measuring, setMeasuring] = useState(false);
   const [measurements, setMeasurements] = useState([]); // [{ a, b }] in mm, real (un-flipped) Y
   const [pendingStart, setPendingStart] = useState(null);
   const [hover, setHover] = useState(null); // snapped or raw point under the cursor, in mm
-  const [showTable, setShowTable] = useState(true);
+  const [showTable, setShowTable] = useState(initial?.table ?? true);
   const [table, setTable] = useState(loadTableSize); // workrect in mm, origin bottom-left like Xiao
   const [draft, setDraft] = useState(() => {
     const t = loadTableSize();

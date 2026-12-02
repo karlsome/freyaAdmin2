@@ -77,7 +77,7 @@ export default function ChatworkAttachment({ roomId, fileId, label, isJa, onDown
   const row = (
     <span className="flex max-w-full items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px]">
       <span className="material-symbols-outlined shrink-0 text-[var(--freya-blue)]" style={{ fontSize: 18 }}>
-        {kind === "image" ? "image" : kind === "pdf" ? "picture_as_pdf" : kind === "video" ? "movie" : "description"}
+        {kind === "image" ? "image" : kind === "pdf" ? "picture_as_pdf" : kind === "video" ? "movie" : kind === "pce" || kind === "dxf" ? "architecture" : "description"}
       </span>
       <span className="min-w-0 truncate font-semibold text-[var(--cw-text)]" title={name}>{name}</span>
       {size && <span className="shrink-0 text-[var(--text-muted)]">{size}</span>}

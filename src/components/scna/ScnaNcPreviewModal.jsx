@@ -3,7 +3,7 @@ import { useLanguage } from "../../contexts/LanguageContext";
 import ScnaNcProgramPreview from "./ScnaNcProgramPreview";
 import useEscapeClose from "../../hooks/useEscapeClose";
 
-export default function ScnaNcPreviewModal({ title, subtitle, points, loading, onClose }) {
+export default function ScnaNcPreviewModal({ title, subtitle, points, loading, error, initial, onClose }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
 
@@ -34,7 +34,8 @@ export default function ScnaNcPreviewModal({ title, subtitle, points, loading, o
         </div>
         <div className="min-h-0 flex-1 p-4">
           {loading && !points && <p className="text-xs text-[var(--text-muted)]">{isJa ? "読み込み中…" : "Loading…"}</p>}
-          {points && <ScnaNcProgramPreview points={points} height="100%" />}
+          {error && !points && <p className="text-xs font-semibold text-[var(--status-defect)]">{error}</p>}
+          {points && <ScnaNcProgramPreview points={points} height="100%" initial={initial} />}
         </div>
       </div>
     </div>

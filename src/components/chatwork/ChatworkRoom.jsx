@@ -15,7 +15,10 @@ import SensorDevicePhotoPreviewModal from "../SensorDevicePhotoPreviewModal";
 import ChatworkProfileCard from "./ChatworkProfileCard";
 import { ChatworkBody } from "./chatworkBody";
 import { isFileOnlyBody } from "./chatworkParse";
-import { previewableFiles } from "./chatworkFiles";
+import { isCadKind, previewableFiles } from "./chatworkFiles";
+import ScnaNcPreviewModal from "../scna/ScnaNcPreviewModal";
+import { parsePce } from "../../utils/pceParser";
+import { decodeDxf, parseDxf } from "../../utils/dxfParser";
 import { EMOTICON_LIST, QUICK_REPLIES } from "./chatworkEmoticons";
 import { Avatar } from "./chatworkShared";
 import { playChatworkChime } from "./chatworkSound";
@@ -299,8 +302,39 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
     });
     return starts;
   }, [messages]);
+  // PCE / DXF: drawn in freyaAdmin2's NC program viewer (same one as the PCE files workspace).
+  const [cad, setCad] = useState(null); // { name, kind, points?, subtitle?, error? }
+  const openCad = useCallback(
+    async (p) => {
+      setCad({ name: p.name, kind: p.kind });
+      try {
+        const buf = await (await fetch(p.url)).arrayBuffer();
+        if (p.kind === "pce") {
+          const r = parsePce(buf);
+          setCad((c) => c && { ...c, points: r.points, subtitle: isJa ? `PCE ・ ${r.points.length.toLocaleString()} ポイント` : `PCE · ${r.points.length.toLocaleString()} points` });
+        } else {
+          const r = parseDxf(decodeDxf(buf));
+          const skipped = Object.entries(r.skipped).map(([k, n]) => `${k} ${n}`).join(", ");
+          const parts = [
+            `DXF ・ ${r.entityCount.toLocaleString()} ${isJa ? "図形" : "shapes"}`,
+            `${isJa ? "レイヤー" : "layers"} ${r.layers.length}`,
+            skipped && (isJa ? `表示しない: ${skipped}` : `not drawn: ${skipped}`),
+            r.truncated && (isJa ? "大きすぎるため一部のみ表示" : "too large — partly drawn"),
+          ].filter(Boolean);
+          setCad((c) => c && { ...c, points: r.points, subtitle: parts.join(" ・ ") });
+        }
+      } catch (e) {
+        setCad((c) => c && { ...c, error: (isJa ? "このファイルは表示できません：" : "Can't draw this file: ") + e.message });
+      }
+    },
+    [isJa]
+  );
   const openPreview = useCallback(
     (msgIndex, p) => {
+      if (isCadKind(p.kind)) {
+        openCad(p);
+        return;
+      }
       const start = groupStarts[msgIndex] ?? msgIndex;
       const items = [];
       for (let j = start; j < messages.length && groupStarts[j] === start; j += 1) items.push(...previewableFiles(messages[j].body));
@@ -312,7 +346,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
       items[index] = { ...items[index], url: p.url };
       setPreview({ items, index });
     },
-    [groupStarts, messages]
+    [groupStarts, messages, openCad]
   );
   const navigatePreview = useCallback(
     (delta) => {
@@ -706,6 +740,17 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
           />
         );
       })()}
+      {cad && (
+        <ScnaNcPreviewModal
+          title={cad.name}
+          subtitle={cad.subtitle || ""}
+          points={cad.points || null}
+          loading={!cad.points && !cad.error}
+          error={cad.error}
+          initial={cad.kind === "dxf" ? { numbers: false, arrows: false, penUp: false, table: false } : undefined}
+          onClose={() => setCad(null)}
+        />
+      )}
       {preview && (
         <SensorDevicePhotoPreviewModal
           preview={{
