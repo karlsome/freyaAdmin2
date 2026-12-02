@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchPlannerPlans } from "../../services/plannerApi";
 import { fetchLiveProductionMachines } from "../../services/digitalTwinApi";
-import { fetchRecordByKey } from "../../services/api";
+import { fetchRecordByKey, query } from "../../services/api";
 import RecordDetailModal from "../RecordDetailModal";
+import MasterProductDetailModal from "../MasterProductDetailModal";
 import LiveDefectsCard from "./LiveDefectsCard";
 import { STATUS_THEME, TIMELINE_THEME, effectiveStatus, formatAgo, formatNumber, statusLabel, timelineLabel } from "./twinTheme";
 
@@ -42,6 +43,38 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
   const [recordModal, setRecordModal] = useState(null); // submitted pressDB record of a clicked run
   const [notice, setNotice] = useState("");
   const stopSectionRef = useRef(null);
+  const [masterPeek, setMasterPeek] = useState(null); // masterDB product of a clicked 背番号 badge
+
+  // 背番号 badge → read-only masterDB product (what is being made). Same lookup as RecordDetailModal's peek.
+  async function openMasterProduct(seban, hinbanValue, e) {
+    e?.stopPropagation();
+    const s = String(seban || "").trim();
+    const h = String(hinbanValue || "").trim();
+    if (!s && !h) return;
+    setNotice("");
+    try {
+      let docs = s ? await query("Sasaki_Coating_MasterDB", "masterDB", { 背番号: s }, { limit: 20 }) : [];
+      if ((!Array.isArray(docs) || !docs.length) && h) docs = await query("Sasaki_Coating_MasterDB", "masterDB", { 品番: h }, { limit: 20 });
+      const list = Array.isArray(docs) ? docs : [];
+      const score = (d) => (d["品番"] === h ? 2 : 0) + (d["背番号"] === s ? 2 : 0) + (d["工場"] === factory ? 1 : 0);
+      const best = [...list].sort((a, b) => score(b) - score(a))[0];
+      if (best) setMasterPeek(best);
+      else setNotice(isJa ? `${s || h} の製品マスターが見つかりません` : `No masterDB product found for ${s || h}`);
+    } catch {
+      setNotice(isJa ? "製品マスターを読み込めませんでした" : "Could not load the masterDB product");
+    }
+  }
+  const SebanBadge = ({ seban, hinbanValue }) => (seban || hinbanValue ? (
+    <button
+      type="button"
+      className="twin-run-card__sebanggo twin-run-card__sebanggo--link"
+      title={isJa ? "製品マスターを表示" : "View product (masterDB)"}
+      onClick={(e) => openMasterProduct(seban, hinbanValue, e)}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      {seban || "—"}
+    </button>
+  ) : <span className="twin-run-card__sebanggo">—</span>);
 
   async function openSubmittedRun(run) {
     setNotice("");
@@ -364,7 +397,7 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
             <div className="twin-run-card twin-run-card--active">
               <div className="twin-run-card__header">
                 <div className="twin-run-card__badge-row">
-                  <span className="twin-run-card__sebanggo">{activeRun.sebanggo || "—"}</span>
+                  <SebanBadge seban={activeRun.sebanggo} hinbanValue={activeRun.hinban} />
                   {together && <span className="twin-run-card__order">{machine.id}</span>}
                   <span className="twin-run-card__live-chip">
                     <span className="twin-run-card__pulse-dot" />
@@ -412,7 +445,7 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
             >
               <div className="twin-run-card__header">
                 <div className="twin-run-card__badge-row">
-                  <span className="twin-run-card__sebanggo">{r.sebanggo || "—"}</span>
+                  <SebanBadge seban={r.sebanggo} hinbanValue={r.hinban} />
                   <span className="twin-run-card__order">#{idx + 1}</span>
                 </div>
                 {r.hinban && <div className="twin-run-card__hinban">{r.hinban}</div>}
@@ -531,6 +564,7 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
       </div>
     </aside>
     {recordModal ? <RecordDetailModal record={recordModal} processName="Press" onClose={() => setRecordModal(null)} /> : null}
+    {masterPeek ? <MasterProductDetailModal open readOnly record={masterPeek} onClose={() => setMasterPeek(null)} /> : null}
     </>
   );
 }
