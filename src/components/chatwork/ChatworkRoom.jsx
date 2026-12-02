@@ -11,6 +11,7 @@ import {
   uploadChatworkFile,
 } from "../../services/chatworkApi";
 import SensorDevicePhotoPreviewModal from "../SensorDevicePhotoPreviewModal";
+import ChatworkProfileCard from "./ChatworkProfileCard";
 import { ChatworkBody } from "./chatworkBody";
 import { EMOTICON_LIST, QUICK_REPLIES } from "./chatworkEmoticons";
 import { Avatar } from "./chatworkShared";
@@ -51,7 +52,7 @@ function isForMe(body, accountId) {
   return new RegExp(`\\[To:${id}\\]|\\[rp aid=${id}\\b`).test(text);
 }
 
-export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, onError }) {
+export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, onError, findDirectRoom, onOpenRoom }) {
   const roomId = room.room_id;
   const [messages, setMessages] = useState(null);
   const [members, setMembers] = useState([]);
@@ -279,6 +280,11 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
   }
 
   const [preview, setPreview] = useState(null); // { url, name, kind }
+  const [profile, setProfile] = useState(null); // { person, anchor }
+  const openProfile = (account, e) => {
+    const member = members.find((p) => String(p.account_id) === String(account.account_id));
+    setProfile({ person: { ...account, ...member }, anchor: e.currentTarget.getBoundingClientRect() });
+  };
 
   const others = members.filter((p) => String(p.account_id) !== String(me?.accountId));
 
@@ -339,11 +345,17 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                     </div>
                   )}
                   <div className={`group relative flex gap-2.5 ${grouped ? "" : "pt-2.5"} ${forMe ? "cw-row--for-me" : ""}`}>
-                    <div className="w-8 flex-shrink-0">{!grouped && <Avatar src={m.account.avatar_image_url} name={m.account.name} size={32} />}</div>
+                    <div className="w-8 flex-shrink-0">
+                      {!grouped && (
+                        <button type="button" onClick={(e) => openProfile(m.account, e)} aria-label={m.account.name} className="block rounded-full hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--freya-blue)]">
+                          <Avatar src={m.account.avatar_image_url} name={m.account.name} size={32} />
+                        </button>
+                      )}
+                    </div>
                     <div className="min-w-0 flex-1">
                       {!grouped && (
                         <div className="mb-0.5 flex items-baseline gap-2">
-                          <span className="truncate text-[12.5px] font-bold text-[var(--cw-text)]">{m.account.name}</span>
+                          <button type="button" onClick={(e) => openProfile(m.account, e)} className="truncate text-left text-[12.5px] font-bold text-[var(--cw-text)] hover:underline">{m.account.name}</button>
                           <span className="flex-shrink-0 text-[11.5px] text-[var(--text-muted)]">{clock(m.send_time)}</span>
                         </div>
                       )}
@@ -616,6 +628,30 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
           {sendError && <p className="mt-1.5 pl-1 text-[12px] font-semibold text-[var(--status-defect)]">{sendError}</p>}
         </div>
       )}
+      {profile && (() => {
+        const { person } = profile;
+        const isMe = String(person.account_id) === String(me?.accountId);
+        const direct = isMe ? null : findDirectRoom?.(person.name);
+        const isMember = members.some((p) => String(p.account_id) === String(person.account_id));
+        return (
+          <ChatworkProfileCard
+            person={person}
+            anchor={profile.anchor}
+            isJa={isJa}
+            isMe={isMe}
+            directRoom={direct}
+            onDirect={() => {
+              setProfile(null);
+              if (direct) onOpenRoom?.(direct.room_id);
+            }}
+            onMention={isMember && room.role !== "readonly" ? () => {
+              setProfile(null);
+              mention(person);
+            } : undefined}
+            onClose={() => setProfile(null)}
+          />
+        );
+      })()}
       {preview && (
         <SensorDevicePhotoPreviewModal
           preview={{

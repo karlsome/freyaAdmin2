@@ -123,6 +123,15 @@ export default function ChatworkDock({ onSignOut }) {
 
   useEffect(() => () => clearInterval(popupTimer.current), []);
 
+  // Chatwork's API (with our scopes) has no "direct chat with account X" lookup; a direct chat is named after the other person.
+  const findDirectRoom = useCallback(
+    (name) => {
+      const key = String(name || "").replace(/\s+/g, "");
+      return key ? (rooms || []).find((r) => r.type === "direct" && String(r.name || "").replace(/\s+/g, "") === key) || null : null;
+    },
+    [rooms]
+  );
+
   useEscapeClose(() => {
     if (menuOpen) setMenuOpen(false);
     else if (roomId) setRoomId(null);
@@ -247,7 +256,7 @@ export default function ChatworkDock({ onSignOut }) {
     );
   } else if (roomId) {
     body = openRoom ? (
-      <ChatworkRoom key={roomId} room={openRoom} me={conn.account} isJa={isJa} active={open} onBack={() => setRoomId(null)} onRead={onRoomRead} onError={handleError} />
+      <ChatworkRoom key={roomId} room={openRoom} me={conn.account} isJa={isJa} active={open} onBack={() => setRoomId(null)} onRead={onRoomRead} onError={handleError} findDirectRoom={findDirectRoom} onOpenRoom={setRoomId} />
     ) : rooms ? (
       <EmptyState icon="search_off" title={isJa ? "チャットが見つかりません" : "Chat not found"}>
         <button type="button" onClick={() => setRoomId(null)} className="freya-btn-secondary mt-3">{isJa ? "一覧に戻る" : "Back to chats"}</button>
