@@ -121,3 +121,11 @@ body:has(.twin-drawer) .chatwork-bubble {
   background: var(--cw-pill-to-bg);
   color: var(--cw-pill-to-text);
 }
+
+/* Trial (2026-12-02): no grey bubble for other people's messages — plain text aligned under the name, like Chatwork.
+   Own messages keep their light-blue bubble. Delete this block to bring the grey bubbles back. */
+.chatwork-panel .cw-bubble:not(.cw-bubble--mine) {
+  background: transparent;
+  padding: 0 0.25rem 0.125rem 0;
+  border-radius: 0;
+}
