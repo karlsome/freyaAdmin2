@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  chatworkMessageUrl,
   chatworkRoomUrl,
   fetchChatworkFile,
   fetchChatworkMembers,
@@ -8,6 +9,7 @@ import {
   sendChatworkMessage,
 } from "../../services/chatworkApi";
 import { ChatworkBody } from "./chatworkBody";
+import { QUICK_REPLIES } from "./chatworkEmoticons";
 import { Avatar } from "./chatworkShared";
 import { usePoll } from "./chatworkUtils";
 
@@ -37,6 +39,8 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [toOpen, setToOpen] = useState(false);
+  const [quickFor, setQuickFor] = useState(null); // message_id whose quick replies are showing
+  const [quickSending, setQuickSending] = useState(false);
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const stickToBottom = useRef(true);
@@ -110,6 +114,11 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
   const quote = (m) => insert(`[qt][qtmeta aid=${m.account.account_id} time=${m.send_time}]${m.body}[/qt]\n`);
   const mention = (p) => insert(`[To:${p.account_id}]${p.name}${isJa ? "さん" : ""}\n`);
 
+  const sendFailed = (e) => {
+    setSendError(e.code === "rate_limited" ? (isJa ? "送信が多すぎます。少し待ってから送ってください。" : "Too many messages — wait a few seconds and send again.") : e.message);
+    onError?.(e);
+  };
+
   async function send() {
     const body = text.trim();
     if (!body || sending) return;
@@ -121,10 +130,27 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
       stickToBottom.current = true;
       await loadMessages();
     } catch (e) {
-      setSendError(e.code === "rate_limited" ? (isJa ? "送信が多すぎます。少し待ってから送ってください。" : "Too many messages — wait a few seconds and send again.") : e.message);
-      onError?.(e);
+      sendFailed(e);
     } finally {
       setSending(false);
+    }
+  }
+
+  // Chatwork's API has no reactions: a quick reply is a normal reply to that message.
+  async function sendQuick(m, q) {
+    if (quickSending) return;
+    setQuickSending(true);
+    setSendError("");
+    try {
+      const text = isJa || !q.en ? q.code : q.en;
+      await sendChatworkMessage(roomId, `[rp aid=${m.account.account_id} to=${roomId}-${m.message_id}]${m.account.name}${isJa ? "さん" : ""}\n${text}`);
+      setQuickFor(null);
+      stickToBottom.current = true;
+      await loadMessages();
+    } catch (e) {
+      sendFailed(e);
+    } finally {
+      setQuickSending(false);
     }
   }
 
@@ -213,15 +239,58 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                           <ChatworkBody body={m.body} isJa={isJa} nameOf={nameOf} timeOf={timeOf} onOpenFile={openFile} />
                           {m.update_time > 0 && <span className="ml-1 text-[10.5px] text-[var(--text-muted)]">{isJa ? "（編集済）" : "(edited)"}</span>}
                         </div>
-                        <div className="flex flex-shrink-0 gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                        <div className={`flex flex-shrink-0 gap-0.5 transition-opacity group-hover:opacity-100 focus-within:opacity-100 ${quickFor === m.message_id ? "opacity-100" : "opacity-0"}`}>
+                          {room.role !== "readonly" && (
+                            <button
+                              type="button"
+                              onClick={() => setQuickFor((id) => (id === m.message_id ? null : m.message_id))}
+                              title={isJa ? "クイック返信" : "Quick reply"}
+                              className={`${quickFor === m.message_id ? "bg-[var(--freya-blue-subtle)] !text-[var(--freya-blue)] " : ""}flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]`}
+                            >
+                              <span className="material-symbols-outlined" style={{ fontSize: 15 }}>add_reaction</span>
+                            </button>
+                          )}
                           <button type="button" onClick={() => reply(m)} title={isJa ? "返信" : "Reply"} className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
                             <span className="material-symbols-outlined" style={{ fontSize: 15 }}>reply</span>
                           </button>
                           <button type="button" onClick={() => quote(m)} title={isJa ? "引用" : "Quote"} className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
                             <span className="material-symbols-outlined" style={{ fontSize: 15 }}>format_quote</span>
                           </button>
+                          <a
+                            href={chatworkMessageUrl(roomId, m.message_id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={isJa ? "Chatworkで開く（リアクションなど）" : "Open in Chatwork (to react, etc.)"}
+                            className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                          >
+                            <span className="material-symbols-outlined" style={{ fontSize: 15 }}>open_in_new</span>
+                          </a>
                         </div>
                       </div>
+                      {quickFor === m.message_id && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {QUICK_REPLIES.map((q) => (
+                            <button
+                              key={q.code}
+                              type="button"
+                              disabled={quickSending}
+                              onClick={() => sendQuick(m, q)}
+                              title={q.emoji ? q.code : undefined}
+                              className={`inline-flex h-7 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] font-semibold text-[var(--text-primary)] transition hover:border-[var(--freya-blue)] hover:bg-[var(--freya-blue-subtle)] disabled:opacity-50 ${q.emoji ? "w-9 justify-center text-[15px]" : "px-2.5 text-[12px]"}`}
+                            >
+                              {q.emoji || (isJa ? q.ja : q.en)}
+                            </button>
+                          ))}
+                          <a
+                            href={chatworkMessageUrl(roomId, m.message_id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="ml-0.5 text-[11.5px] font-semibold text-[var(--freya-blue)] hover:underline"
+                          >
+                            {isJa ? "Chatworkでリアクション" : "React in Chatwork"}
+                          </a>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </li>

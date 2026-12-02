@@ -1,5 +1,6 @@
 /** Renders a parsed Chatwork message body as React. Text is never injected as HTML. */
 import { parseChatworkBody } from "./chatworkParse";
+import { replaceEmoticons } from "./chatworkEmoticons";
 
 function Linkified({ text }) {
   const out = [];
@@ -7,7 +8,7 @@ function Linkified({ text }) {
   const re = /https?:\/\/[^\s<>"'\]]+/g;
   let m;
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) out.push(replaceEmoticons(text.slice(last, m.index)));
     out.push(
       <a key={m.index} href={m[0]} target="_blank" rel="noopener noreferrer" className="break-all text-[var(--freya-blue)] underline underline-offset-2">
         {m[0]}
@@ -15,7 +16,7 @@ function Linkified({ text }) {
     );
     last = re.lastIndex;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(replaceEmoticons(text.slice(last)));
   return out;
 }
 

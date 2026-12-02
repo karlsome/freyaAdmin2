@@ -47,3 +47,4 @@ export const markChatworkRead = (roomId, messageId) => call(`rooms/${roomId}/rea
 export const fetchChatworkFile = (roomId, fileId) => call(`rooms/${roomId}/files/${fileId}`);
 
 export const chatworkRoomUrl = (roomId) => `https://www.chatwork.com/#!rid${roomId}`;
+export const chatworkMessageUrl = (roomId, messageId) => `https://www.chatwork.com/#!rid${roomId}-${messageId}`;
