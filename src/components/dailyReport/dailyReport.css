@@ -40,3 +40,25 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* Top-bar bell: shakes once when a new Daily Report finding arrives. */
+.bell-shake {
+  display: inline-block;
+  transform-origin: 50% 8%;
+  animation: bell-shake 1.2s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+  color: var(--freya-blue);
+}
+@keyframes bell-shake {
+  0%, 100% { transform: rotate(0); }
+  10% { transform: rotate(18deg); }
+  20% { transform: rotate(-16deg); }
+  30% { transform: rotate(14deg); }
+  40% { transform: rotate(-12deg); }
+  50% { transform: rotate(9deg); }
+  60% { transform: rotate(-6deg); }
+  70% { transform: rotate(3deg); }
+  80% { transform: rotate(-1deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bell-shake { animation: none; }
+}

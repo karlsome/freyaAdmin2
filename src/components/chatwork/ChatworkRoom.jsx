@@ -13,6 +13,7 @@ import {
 import { ChatworkBody } from "./chatworkBody";
 import { EMOTICON_LIST, QUICK_REPLIES } from "./chatworkEmoticons";
 import { Avatar } from "./chatworkShared";
+import { playChatworkChime } from "./chatworkSound";
 import { usePoll } from "./chatworkUtils";
 
 const POLL_MS = 6000;
@@ -72,15 +73,24 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
   const unreadRef = useRef(room.unread_num);
   unreadRef.current = room.unread_num;
 
+  const seenIds = useRef(null); // message ids already shown; null until the first load
   const loadMessages = useCallback(
     () =>
       fetchChatworkMessages(roomId)
-        .then((list) => setMessages(list))
+        .then((list) => {
+          // Chime for messages from others that arrive while this chat is open.
+          if (seenIds.current) {
+            const fresh = list.filter((m) => !seenIds.current.has(m.message_id) && String(m.account.account_id) !== String(me?.accountId));
+            if (fresh.length) playChatworkChime();
+          }
+          seenIds.current = new Set(list.map((m) => m.message_id));
+          setMessages(list);
+        })
         .catch((e) => {
           setMessages((m) => m || []);
           onError?.(e);
         }),
-    [roomId, onError]
+    [roomId, onError, me?.accountId]
   );
   usePoll(loadMessages, POLL_MS, active);
 

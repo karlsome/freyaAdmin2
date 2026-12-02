@@ -13,6 +13,7 @@ import {
 import ChatworkRoom from "./ChatworkRoom";
 import { Avatar } from "./chatworkShared";
 import { relativeTime, usePoll } from "./chatworkUtils";
+import { isChatworkSoundOn, playChatworkChime, setChatworkSoundOn } from "./chatworkSound";
 import "./chatwork.css";
 
 const STATUS_POLL_CLOSED_MS = 60 * 1000;
@@ -47,6 +48,8 @@ export default function ChatworkDock({ onSignOut }) {
   const [filter, setFilter] = useState("all"); // all | unread | mention
   const [connecting, setConnecting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState(isChatworkSoundOn);
+  const lastUnread = useRef(null);
   const popupTimer = useRef(null);
   const hasSession = Boolean(chatworkSessionToken());
 
@@ -88,7 +91,18 @@ export default function ChatworkDock({ onSignOut }) {
   }, [configured, hasSession, loadConnection]);
 
   const connected = Boolean(conn?.connected);
-  const loadStatus = useCallback(() => fetchChatworkStatus().then(setStatus).catch(handleError), [handleError]);
+  const loadStatus = useCallback(
+    () =>
+      fetchChatworkStatus()
+        .then((s) => {
+          // Chime when the unread count goes up (new message somewhere), not on the first check.
+          if (lastUnread.current !== null && s.unread_num > lastUnread.current) playChatworkChime();
+          lastUnread.current = s.unread_num;
+          setStatus(s);
+        })
+        .catch(handleError),
+    [handleError]
+  );
   usePoll(loadStatus, open ? STATUS_POLL_OPEN_MS : STATUS_POLL_CLOSED_MS, configured && connected);
 
   const loadRooms = useCallback(
@@ -379,6 +393,20 @@ export default function ChatworkDock({ onSignOut }) {
                       <span className="material-symbols-outlined" style={{ fontSize: 17 }}>open_in_new</span>
                       {isJa ? "Chatworkを開く" : "Open Chatwork"}
                     </a>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !soundOn;
+                        setSoundOn(next);
+                        setChatworkSoundOn(next);
+                        if (next) playChatworkChime({ force: true });
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+                    >
+                      <span className="material-symbols-outlined" style={{ fontSize: 17 }}>{soundOn ? "volume_up" : "volume_off"}</span>
+                      <span className="flex-1">{isJa ? "通知音" : "Notification sound"}</span>
+                      <span className={`text-[11.5px] font-semibold ${soundOn ? "text-[var(--freya-blue)]" : "text-[var(--text-muted)]"}`}>{soundOn ? (isJa ? "オン" : "On") : isJa ? "オフ" : "Off"}</span>
+                    </button>
                     <button type="button" onClick={disconnect} className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-[var(--status-defect)] hover:bg-[var(--surface-hover)]">
                       <span className="material-symbols-outlined" style={{ fontSize: 17 }}>link_off</span>
                       {isJa ? "接続を解除" : "Disconnect"}

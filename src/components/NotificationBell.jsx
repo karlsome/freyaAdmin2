@@ -18,7 +18,20 @@ export default function NotificationBell() {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
   const isJa = language === "ja";
-  const count = useDailyReportCount();
+  const { count, newTick } = useDailyReportCount();
+  // Shake the bell when a new finding arrives (newTick only rises for findings not seen before).
+  const [shake, setShake] = useState(0);
+  const lastTick = useRef(0);
+  useEffect(() => {
+    if (newTick <= lastTick.current) return undefined;
+    lastTick.current = newTick;
+    const start = setTimeout(() => setShake(newTick), 0);
+    const stop = setTimeout(() => setShake(0), 1300);
+    return () => {
+      clearTimeout(start);
+      clearTimeout(stop);
+    };
+  }, [newTick]);
   const [open, setOpen] = useState(false);
   const [list, setList] = useState({ date: "", items: [], total: 0, hasMore: false });
   const [loading, setLoading] = useState(false);
@@ -81,7 +94,7 @@ export default function NotificationBell() {
         aria-expanded={open}
         aria-haspopup="true"
       >
-        <span className="material-symbols-outlined">notifications</span>
+        <span key={shake} className={`material-symbols-outlined ${shake ? "bell-shake" : ""}`}>{shake ? "notifications_active" : "notifications"}</span>
         {count > 0 && (
           <span className="absolute top-0.5 right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-on-primary text-[10px] font-bold leading-[18px] text-center tabular-nums shadow-sm">
             {count > 99 ? "99+" : count}

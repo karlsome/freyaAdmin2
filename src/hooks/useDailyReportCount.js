@@ -7,7 +7,7 @@ import { fetchDailyReportSummary } from "../services/api";
  * whenever it loads a report or a card is (un)checked, so bell and page agree.
  */
 export const DAILY_REPORT_EVENT = "dailyReport:count";
-const POLL_MS = 10 * 60 * 1000;
+const POLL_MS = 2 * 60 * 1000; // the server caches the report for 5 min, so this is cheap
 const checkedKey = (date) => `dailyReport.checked.${date}`;
 
 export function todayLocal() {
@@ -37,21 +37,42 @@ export function announceDailyReportCount(date, ids) {
   window.dispatchEvent(new CustomEvent(DAILY_REPORT_EVENT, { detail: { date, ids } }));
 }
 
+/**
+ * Returns { count, newTick }: count = unchecked findings today; newTick goes up each time a finding
+ * appears that this tab had not seen before (not on first load, not when a card is un-checked).
+ */
 export function useDailyReportCount() {
   const [count, setCount] = useState(null);
+  const [newTick, setNewTick] = useState(0);
 
   useEffect(() => {
     let alive = true;
     let knownIds = null; // from the page, when it has today's report open
+    let seen = null; // { date, ids:Set } — every finding id this tab has seen today
+    const noteIds = (date, ids) => {
+      if (!Array.isArray(ids)) return;
+      if (!seen || seen.date !== date) {
+        seen = { date, ids: new Set(ids) }; // first look (or a new day): baseline, no shake
+        return;
+      }
+      const fresh = ids.filter((id) => !seen.ids.has(id));
+      fresh.forEach((id) => seen.ids.add(id));
+      if (fresh.length) setNewTick((n) => n + 1);
+    };
     const load = () => {
       const date = todayLocal();
       const checked = readChecked(date);
       if (knownIds) {
+        noteIds(date, knownIds);
         setCount(knownIds.filter((id) => !checked.has(id)).length);
         return;
       }
       fetchDailyReportSummary(date, [...checked])
-        .then((s) => alive && setCount(Number(s.count) || 0))
+        .then((s) => {
+          if (!alive) return;
+          noteIds(s.date || date, s.ids);
+          setCount(Number(s.count) || 0);
+        })
         .catch(() => {});
     };
     load();
@@ -77,5 +98,5 @@ export function useDailyReportCount() {
     };
   }, []);
 
-  return count;
+  return { count, newTick };
 }
