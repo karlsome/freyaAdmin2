@@ -1,5 +1,5 @@
 /** Renders a parsed Chatwork message body as React. Text is never injected as HTML. */
-import { parseChatworkBody } from "./chatworkParse";
+import { isFileUploadInfo, parseChatworkBody } from "./chatworkParse";
 import { replaceEmoticons } from "./chatworkEmoticons";
 import ChatworkAttachment from "./ChatworkAttachment";
 
@@ -89,6 +89,10 @@ export function ChatworkBody({ body, isJa, nameOf, timeOf, onOpenFile, roomId, o
             </span>
           );
         case "info":
+          // Upload notices: show just the file card(s), like Chatwork does, not an "Uploaded a file" box.
+          if (isFileUploadInfo(c)) {
+            return <span key={key} className="block">{render({ ...c, children: c.children.filter((x) => x?.type === "download") }, key)}</span>;
+          }
           return (
             <span key={key} className="my-1 block rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2">
               {render(c, key)}

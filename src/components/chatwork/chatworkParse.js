@@ -68,3 +68,17 @@ export function parseChatworkBody(body) {
   text(src.slice(last));
   return root;
 }
+
+/** An [info] block that Chatwork adds around an upload: [info][title][dtext:file_uploaded][/title][download…][/info]. */
+export function isFileUploadInfo(node) {
+  return (
+    node?.type === "info" &&
+    node.children.some((c) => c?.type === "title" && c.children.some((t) => t?.type === "dtext" && t.key === "file_uploaded"))
+  );
+}
+
+/** True when a message is only uploaded file(s), no text: shown as bare file cards, without a bubble. */
+export function isFileOnlyBody(body) {
+  const kids = parseChatworkBody(body).children.filter((c) => !(typeof c === "string" && !c.trim()));
+  return kids.length > 0 && kids.every(isFileUploadInfo);
+}

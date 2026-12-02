@@ -13,6 +13,7 @@ import {
 import SensorDevicePhotoPreviewModal from "../SensorDevicePhotoPreviewModal";
 import ChatworkProfileCard from "./ChatworkProfileCard";
 import { ChatworkBody } from "./chatworkBody";
+import { isFileOnlyBody } from "./chatworkParse";
 import { EMOTICON_LIST, QUICK_REPLIES } from "./chatworkEmoticons";
 import { Avatar } from "./chatworkShared";
 import { playChatworkChime } from "./chatworkSound";
@@ -335,6 +336,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
               const grouped = !newDay && prev && prev.account.account_id === m.account.account_id && m.send_time - prev.send_time < 300;
               const mine = String(m.account.account_id) === String(me?.accountId);
               const forMe = !mine && isForMe(m.body, me?.accountId);
+              const fileOnly = isFileOnlyBody(m.body);
               return (
                 <li key={m.message_id}>
                   {newDay && (
@@ -360,7 +362,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                         </div>
                       )}
                       <div className="relative flex items-start">
-                        <div lang="ja" className={`cw-bubble ${mine ? "cw-bubble--mine" : ""} min-w-0 max-w-full whitespace-pre-wrap break-words rounded-[16px] px-3.5 py-2`}>
+                        <div lang="ja" className={fileOnly ? "min-w-0 max-w-full whitespace-pre-wrap break-words" : `cw-bubble ${mine ? "cw-bubble--mine" : ""} min-w-0 max-w-full whitespace-pre-wrap break-words rounded-[16px] px-3.5 py-2 ${grouped ? "rounded-tl-[6px]" : ""}`}>
                           <ChatworkBody body={m.body} isJa={isJa} nameOf={nameOf} timeOf={timeOf} onOpenFile={openFile} roomId={roomId} onPreviewFile={setPreview} />
                           {m.update_time > 0 && <span className="ml-1 text-[11px] text-[var(--text-muted)]">{isJa ? "（編集済）" : "(edited)"}</span>}
                         </div>

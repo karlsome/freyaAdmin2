@@ -11,6 +11,7 @@ function attachmentKind(name) {
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase();
   if (["jpg", "jpeg", "png", "gif", "webp", "bmp"].includes(ext)) return "image";
   if (ext === "pdf") return "pdf";
+  if (["mp4", "m4v", "mov", "webm"].includes(ext)) return "video";
   return "";
 }
 
@@ -89,7 +90,7 @@ export default function ChatworkAttachment({ roomId, fileId, label, isJa, onDown
   const row = (
     <span className="flex max-w-full items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px]">
       <span className="material-symbols-outlined shrink-0 text-[var(--freya-blue)]" style={{ fontSize: 18 }}>
-        {kind === "image" ? "image" : kind === "pdf" ? "picture_as_pdf" : "description"}
+        {kind === "image" ? "image" : kind === "pdf" ? "picture_as_pdf" : kind === "video" ? "movie" : "description"}
       </span>
       <span className="min-w-0 truncate font-semibold text-[var(--cw-text)]" title={name}>{name}</span>
       {size && <span className="shrink-0 text-[var(--text-muted)]">{size}</span>}
@@ -101,7 +102,7 @@ export default function ChatworkAttachment({ roomId, fileId, label, isJa, onDown
             disabled={busy}
             className="rounded-[6px] border border-[var(--freya-blue)] px-2 py-0.5 text-[11.5px] font-bold text-[var(--freya-blue)] hover:bg-[var(--freya-blue-subtle)] disabled:opacity-60"
           >
-            {busy ? "…" : isJa ? "プレビュー" : "Preview"}
+            {busy ? (isJa ? "読み込み中…" : "Loading…") : kind === "video" ? (isJa ? "再生" : "Play") : isJa ? "プレビュー" : "Preview"}
           </button>
         )}
         <button
