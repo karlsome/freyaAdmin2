@@ -14,28 +14,39 @@ export function usePoll(fn, ms, enabled = true) {
     if (!enabled) return undefined;
     let timer = null;
     let alive = true;
-    let running = false;
+    let running = 0; // start time of the run in progress, 0 = none
     const tick = async () => {
-      if (!alive || running) return;
+      // A run stuck for over a minute (should not happen: requests time out) no longer blocks new ones.
+      if (!alive || (running && Date.now() - running < 60_000)) return;
       clearTimeout(timer);
       if (document.hidden) return; // resumes on visibilitychange
-      running = true;
+      const me = Date.now();
+      running = me;
       try {
         await fnRef.current();
+      } catch {
+        /* the caller shows errors; keep polling */
       } finally {
-        running = false;
-        if (alive) timer = setTimeout(tick, ms);
+        if (running === me) {
+          running = 0;
+          if (alive) timer = setTimeout(tick, ms);
+        }
       }
     };
     const onVisible = () => {
       if (!document.hidden) tick();
     };
     tick();
+    // Check at once when the tab comes back, the window is focused again, or the network returns.
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    window.addEventListener("online", onVisible);
     return () => {
       alive = false;
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      window.removeEventListener("online", onVisible);
     };
   }, [ms, enabled]);
 }

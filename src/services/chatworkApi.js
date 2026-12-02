@@ -9,6 +9,19 @@ export function chatworkSessionToken() {
   return readStoredAuthUser()?.token || null;
 }
 
+/**
+ * fetch with a time limit, so a request that never answers (network dropped, laptop slept) fails instead of
+ * hanging; the panel's polling waits for each request, so one hung request would stop updates until a reload.
+ */
+async function timedFetch(url, opts, ms) {
+  try {
+    return await fetch(url, { ...opts, signal: AbortSignal.timeout(ms) });
+  } catch (e) {
+    const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
+    throw Object.assign(new Error(timedOut ? "Chatwork did not answer in time" : "Can't reach the server"), { code: "unreachable", status: 0 });
+  }
+}
+
 async function call(path, { method = "GET", body, form, auth = true } = {}) {
   const headers = {};
   if (body !== undefined && !form) headers["Content-Type"] = "application/json";
@@ -22,7 +35,7 @@ async function call(path, { method = "GET", body, form, auth = true } = {}) {
     }
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(`${BASE_URL}api/chatwork/${path}`, { method, headers, body: form || (body === undefined ? undefined : JSON.stringify(body)) });
+  const res = await timedFetch(`${BASE_URL}api/chatwork/${path}`, { method, headers, body: form || (body === undefined ? undefined : JSON.stringify(body)) }, form ? 150_000 : 25_000);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data.error || `Chatwork ${res.status}`);
@@ -75,7 +88,7 @@ export function fetchChatworkFileUrl(roomId, fileId) {
     const p = slot(async () => {
       const token = chatworkSessionToken();
       if (!token) throw Object.assign(new Error("Sign in again to use Chatwork"), { code: "no_session" });
-      const res = await fetch(`${BASE_URL}api/chatwork/rooms/${roomId}/files/${fileId}/content`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await timedFetch(`${BASE_URL}api/chatwork/rooms/${roomId}/files/${fileId}/content`, { headers: { Authorization: `Bearer ${token}` } }, 150_000);
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw Object.assign(new Error(data.error || `Chatwork ${res.status}`), { status: res.status, code: data.code || "" });
