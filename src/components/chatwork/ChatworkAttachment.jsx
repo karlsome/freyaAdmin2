@@ -58,9 +58,9 @@ function ImageThumb({ roomId, fileId, name, onPreview, onFallback }) {
       title={name}
     >
       {url ? (
-        <img src={url} alt={name} className="block max-h-[220px] max-w-[260px] object-contain" draggable="false" />
+        <img src={url} alt={name} className="block max-h-[140px] max-w-[180px] object-contain" draggable="false" />
       ) : (
-        <span className="flex h-[150px] w-[220px] items-center justify-center">
+        <span className="flex h-[110px] w-[150px] items-center justify-center">
           <span className="material-symbols-outlined animate-pulse text-[var(--text-muted)]" style={{ fontSize: 28 }}>image</span>
         </span>
       )}
