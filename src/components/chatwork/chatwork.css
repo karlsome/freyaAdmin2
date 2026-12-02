@@ -129,3 +129,12 @@ body:has(.twin-drawer) .chatwork-bubble {
   padding: 0 0.25rem 0.125rem 0;
   border-radius: 0;
 }
+
+/* Faint line where a new person (or a new message group) starts, so plain-text messages don't run together. */
+.cw-row--new-sender {
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  margin-top: 0.5rem;
+}
+.cw-row--for-me.cw-row--new-sender {
+  border-top-color: transparent; /* the green band already separates it */
+}

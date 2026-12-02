@@ -346,7 +346,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                       <span className="h-px flex-1 bg-[var(--border)]" />
                     </div>
                   )}
-                  <div className={`group relative flex gap-2.5 ${grouped ? "" : "pt-2.5"} ${forMe ? "cw-row--for-me" : ""}`}>
+                  <div className={`group relative flex gap-2.5 ${grouped ? "" : "pt-2.5"} ${!grouped && !newDay && prev ? "cw-row--new-sender" : ""} ${forMe ? "cw-row--for-me" : ""}`}>
                     <div className="w-8 flex-shrink-0">
                       {!grouped && (
                         <button type="button" onClick={(e) => openProfile(m.account, e)} aria-label={m.account.name} className="block rounded-full hover:opacity-85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--freya-blue)]">
