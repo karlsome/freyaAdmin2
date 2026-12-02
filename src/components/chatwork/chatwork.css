@@ -4,6 +4,9 @@
   --cw-text: #111827;
   --cw-bubble: #f0f2f5;
   --cw-bubble-mine: #dbe7fe;
+  --cw-for-me: #e3f4ee;
+  --cw-pill-to-bg: #7fcfb6;
+  --cw-pill-to-text: #0b3b2e;
   font-family: "BIZ UDPGothic", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, "Noto Sans JP", system-ui, sans-serif;
   letter-spacing: normal;
   color: var(--cw-text);
@@ -12,6 +15,9 @@
   --cw-text: #f3f4f6;
   --cw-bubble: #1f2937;
   --cw-bubble-mine: #1e3a8a;
+  --cw-for-me: #123a30;
+  --cw-pill-to-bg: #3f9f83;
+  --cw-pill-to-text: #ffffff;
 }
 .chatwork-panel input,
 .chatwork-panel textarea,
@@ -98,4 +104,20 @@ body:has(.twin-drawer) .chatwork-bubble {
   .chatwork-bubble-ping {
     animation: none;
   }
+}
+
+/* Messages To me / To all / replying to me: whole row tinted green, like Chatwork. */
+.cw-row--for-me {
+  margin-inline: -0.75rem;
+  padding-inline: 0.75rem;
+  padding-top: 0.625rem;
+  padding-bottom: 0.5rem;
+  background: var(--cw-for-me);
+}
+.cw-row--for-me .cw-bubble:not(.cw-bubble--mine) {
+  background: var(--surface-raised, #ffffff);
+}
+.cw-pill-to {
+  background: var(--cw-pill-to-bg);
+  color: var(--cw-pill-to-text);
 }

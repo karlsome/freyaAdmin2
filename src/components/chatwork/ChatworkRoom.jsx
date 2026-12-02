@@ -42,6 +42,15 @@ function dayLabel(sec, isJa) {
 }
 
 /** One conversation: messages (newest 100, refreshed every few seconds while visible) + composer. */
+// Chatwork highlights a message when it is To me, To all, or a reply to me.
+function isForMe(body, accountId) {
+  const text = String(body || "");
+  if (/\[toall\]/i.test(text)) return true;
+  if (!accountId) return false;
+  const id = String(accountId);
+  return new RegExp(`\\[To:${id}\\]|\\[rp aid=${id}\\b`).test(text);
+}
+
 export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, onError }) {
   const roomId = room.room_id;
   const [messages, setMessages] = useState(null);
@@ -319,6 +328,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
               const newDay = !prev || dayKey(prev.send_time) !== dayKey(m.send_time);
               const grouped = !newDay && prev && prev.account.account_id === m.account.account_id && m.send_time - prev.send_time < 300;
               const mine = String(m.account.account_id) === String(me?.accountId);
+              const forMe = !mine && isForMe(m.body, me?.accountId);
               return (
                 <li key={m.message_id}>
                   {newDay && (
@@ -328,7 +338,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                       <span className="h-px flex-1 bg-[var(--border)]" />
                     </div>
                   )}
-                  <div className={`group relative flex gap-2.5 ${grouped ? "" : "pt-2.5"}`}>
+                  <div className={`group relative flex gap-2.5 ${grouped ? "" : "pt-2.5"} ${forMe ? "cw-row--for-me" : ""}`}>
                     <div className="w-8 flex-shrink-0">{!grouped && <Avatar src={m.account.avatar_image_url} name={m.account.name} size={32} />}</div>
                     <div className="min-w-0 flex-1">
                       {!grouped && (

@@ -45,15 +45,15 @@ export function ChatworkBody({ body, isJa, nameOf, timeOf, onOpenFile, roomId, o
           const name = nameOf(c.aid);
           const typed = name && nameFollows(kids[i + 1], name);
           return (
-            <span key={key} className={`${pill} bg-[var(--freya-blue)] text-white`}>
+            <span key={key} className={`${pill} cw-pill-to`}>
               {typed ? "TO" : `TO ${name || c.aid}`}
             </span>
           );
         }
         case "toall":
           return (
-            <span key={key} className={`${pill} bg-[var(--status-warning)] text-white`}>
-              {isJa ? "全員" : "To all"}
+            <span key={key} className={`${pill} cw-pill-to`}>
+              TO ALL
             </span>
           );
         case "reply":
