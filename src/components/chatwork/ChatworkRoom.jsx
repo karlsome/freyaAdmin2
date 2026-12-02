@@ -10,7 +10,7 @@ import {
   sendChatworkMessage,
   uploadChatworkFile,
 } from "../../services/chatworkApi";
-import FilePreviewModal from "../FilePreviewModal";
+import SensorDevicePhotoPreviewModal from "../SensorDevicePhotoPreviewModal";
 import { ChatworkBody } from "./chatworkBody";
 import { EMOTICON_LIST, QUICK_REPLIES } from "./chatworkEmoticons";
 import { Avatar } from "./chatworkShared";
@@ -550,7 +550,19 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
           {sendError && <p className="mt-1.5 pl-1 text-[12px] font-semibold text-[var(--status-defect)]">{sendError}</p>}
         </div>
       )}
-      {preview && <FilePreviewModal url={preview.url} name={preview.name} kind={preview.kind} onClose={() => setPreview(null)} />}
+      {preview && (
+        <SensorDevicePhotoPreviewModal
+          preview={{
+            images: [{ url: preview.url, label: preview.name, kind: preview.kind }],
+            activeIndex: 0,
+            displayName: preview.name,
+            eyebrow: isJa ? "Chatwork 添付ファイル" : "Chatwork attachment",
+            subtitle: room?.name || "",
+          }}
+          onNavigate={() => {}}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </div>
   );
 }

@@ -40,6 +40,7 @@ function buildImageDownloadName(url, label) {
   return `${safeLabel}.jpg`;
 }
 
+// images[i].kind ("image" | "pdf" | "video") is optional: for URLs without a file extension, e.g. blob: URLs.
 export default function SensorDevicePhotoPreviewModal({ preview, onClose, onNavigate, zIndex = "z-[9999]" }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
@@ -66,6 +67,16 @@ export default function SensorDevicePhotoPreviewModal({ preview, onClose, onNavi
 
   const handleDownload = async () => {
     if (!activeImage?.url || isDownloading) return;
+    // Files already in the browser (blob: URLs, e.g. Chatwork attachments) download directly.
+    if (activeImage.url.startsWith("blob:")) {
+      const link = document.createElement("a");
+      link.href = activeImage.url;
+      link.download = activeImage.label || title || "file";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
     setIsDownloading(true);
     try {
       const filename = buildImageDownloadName(activeImage.url, activeImage.label || title);
@@ -157,14 +168,14 @@ export default function SensorDevicePhotoPreviewModal({ preview, onClose, onNavi
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 space-y-3.5">
           <div className="relative overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface-subtle)]">
             <div className="flex min-h-[52vh] items-center justify-center bg-[var(--surface-subtle)] px-4 py-4 w-full h-full overflow-hidden">
-              {isVideoUrl(activeImage.url) ? (
+              {activeImage.kind === "video" || (!activeImage.kind && isVideoUrl(activeImage.url)) ? (
                 <video
                   src={activeImage.url}
                   controls
                   autoPlay
                   className="max-h-[70vh] max-w-full rounded-[8px] object-contain shadow-md"
                 />
-              ) : isPdfUrl(activeImage.url) ? (
+              ) : activeImage.kind === "pdf" || (!activeImage.kind && isPdfUrl(activeImage.url)) ? (
                 <iframe 
                   src={activeImage.url} 
                   className="w-full h-[70vh] rounded-[8px] shadow-md bg-white" 
