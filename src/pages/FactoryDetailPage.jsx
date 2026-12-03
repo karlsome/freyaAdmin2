@@ -18,6 +18,7 @@ import {
 import { getDefectStatus, getTempStatus, getHumidityStatus, getWBGTStatus } from "../utils/statusHelpers";
 import LiquidSegmentedControl from "../components/LiquidSegmentedControl";
 import RecordDetailModal from "../components/RecordDetailModal";
+import OzeBoxLookupModal from "../components/oze/OzeBoxLookupModal";
 import FirstFactoryDetailModal from "../components/FirstFactoryDetailModal";
 import ProcessPanel from "../components/ProcessPanel";
 import ProductionFilterBar from "../components/ProductionFilterBar";
@@ -348,6 +349,7 @@ export default function FactoryDetailPage({ combined = false }) {
   const [lotModalInitial, setLotModalInitial] = useState({ lot: "", hinban: "" });
 
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const [ozeBoxLookupOpen, setOzeBoxLookupOpen] = useState(false);
 
   const loadData = useCallback(async (from = dateFrom, to = dateTo, parts = partNumbers, serials = serialNumbers, filters = advancedFilters) => {
     setLoading(true);
@@ -671,6 +673,16 @@ export default function FactoryDetailPage({ combined = false }) {
             </button>
           ) : (
             <>
+              {!combined && factoryName === "小瀬" && (
+                <button
+                  onClick={() => setOzeBoxLookupOpen(true)}
+                  className="inline-flex items-center gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] transition-colors shadow-2xs"
+                  title={isJa ? "箱のQR・ボックスIDで工程の流れを見る" : "See a box's process chain by its QR / box ID"}
+                >
+                  <span className="material-symbols-outlined text-[var(--text-muted)]" style={{ fontSize: 16 }}>qr_code_scanner</span>
+                  {isJa ? "ボックス検索" : "Box Lookup"}
+                </button>
+              )}
               {!combined && (factoryName === "小瀬" || factoryName === "倉知") && (
                 <button
                   onClick={() => setCameraModalOpen(true)}
@@ -1246,6 +1258,9 @@ export default function FactoryDetailPage({ combined = false }) {
 
       {cameraModalOpen && (
         <CameraModal onClose={() => setCameraModalOpen(false)} factory={factoryName} />
+      )}
+      {factoryName === "小瀬" && (
+        <OzeBoxLookupModal open={ozeBoxLookupOpen} onClose={() => setOzeBoxLookupOpen(false)} factory={factoryName} />
       )}
     </section>
   );

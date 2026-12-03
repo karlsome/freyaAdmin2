@@ -416,6 +416,130 @@ function MaintenanceSection({ record, onPreview }) {
   );
 }
 
+// ─── OzeKensaSection ──────────────────────────────────────────────────────────
+// 小瀬 kensa interactive records (Kensa_Type inline | solo | sai | dcp | teleport): who inspected how, the new-staff
+// flag, hand-overs between the inline tablet and the cutter, sai parents + who missed what, and the boxes labelled.
+// Older kensa records have no Kensa_Type, so this renders nothing for them.
+const OZE_KENSA_TYPE = {
+  inline: { ja: "インライン検査", en: "Inline kensa" },
+  solo: { ja: "単独検査", en: "Solo kensa" },
+  sai: { ja: "再検査", en: "Re-inspection (sai)" },
+  dcp: { ja: "DCP（検査チェック）", en: "DCP (検査 checkbox)" },
+  teleport: { ja: "DCP（インラインから引継ぎ）", en: "DCP (handed over from inline)" },
+};
+function OzeKensaRow({ label, children }) {
+  return (
+    <div className="flex gap-3 text-xs">
+      <span className="w-40 shrink-0 text-[var(--text-muted)]">{label}</span>
+      <span className="min-w-0 break-all text-[var(--text-primary)]">{children}</span>
+    </div>
+  );
+}
+function OzeKensaSection({ record }) {
+  const { language } = useLanguage();
+  const isJa = language === "ja";
+  const type = record?.Kensa_Type;
+  if (!type || !OZE_KENSA_TYPE[type]) return null;
+  const toArr = (v) => (Array.isArray(v) ? v : []);
+  const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? "—" : Number(v).toLocaleString());
+  const fmtDT = (v) => {
+    if (!v) return "—";
+    const d = new Date(typeof v === "number" ? v : String(v));
+    return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString();
+  };
+  const ho = record.Kensa_Handover && typeof record.Kensa_Handover === "object" ? record.Kensa_Handover : null;
+  const hoFrom = record.Kensa_Handover_From && typeof record.Kensa_Handover_From === "object" ? record.Kensa_Handover_From : null;
+  const missed = toArr(record.Missed_By);
+  const parents = toArr(record.Parent_Kensa_IDs).length ? toArr(record.Parent_Kensa_IDs) : (record.Parent_Kensa_ID ? [record.Parent_Kensa_ID] : []);
+  const printed = toArr(record.Printed_Boxes);
+  const layoutText = (l) => ({ final: isJa ? "検査済" : "Inspected", saiPending: isJa ? "再検査待ち" : "Waiting for sai", spare: isJa ? "予備" : "Spare" }[l] || l || "—");
+  const th = "px-3 py-2 text-left uppercase tracking-[0.04em] text-[var(--text-muted)] text-[11px] font-semibold";
+  const td = "px-3 py-2 text-xs text-[var(--text-primary)] align-top";
+  const Row = OzeKensaRow;
+  return (
+    <CollapsibleSection icon="fact_check" label={isJa ? "小瀬 検査" : "OZE kensa"} defaultOpen
+      badge={<span className="px-1.5 py-0.5 rounded-full bg-surface-container text-[9px] font-semibold normal-case tracking-normal">{isJa ? OZE_KENSA_TYPE[type].ja : OZE_KENSA_TYPE[type].en}</span>}>
+      <div className="pb-5 space-y-3">
+        <Row label={isJa ? "検査の種類" : "Kensa type"}>{isJa ? OZE_KENSA_TYPE[type].ja : OZE_KENSA_TYPE[type].en}</Row>
+        {record.Needs_SaiKensa === true && (
+          <Row label={isJa ? "再検査" : "Sai kensa"}><span className="font-semibold text-amber-500">{isJa ? "必要（新人の検査）" : "Required (new staff)"}</span></Row>
+        )}
+        {ho && (
+          <Row label={isJa ? "切断者へ引継ぎ" : "Handed to the cutter"}>
+            {ho.by === "deadTablet" ? (isJa ? "タブレット停止のため切断機側で再開" : "Tablet stopped: continued on the cutter") : (isJa ? "検査者が引継ぎ" : "By the inspector")}
+            {" · "}{fmtDT(ho.at)}{ho.toWorker ? ` → ${ho.toWorker}` : ""}
+          </Row>
+        )}
+        {hoFrom && (
+          <Row label={isJa ? "引継ぎ元" : "Continued from"}>
+            {isJa ? "インライン検査の記録" : "Inline kensa record"} <span className="font-mono">{hoFrom.kensaRecordId || "—"}</span> · {fmtDT(hoFrom.at)}
+          </Row>
+        )}
+        {record.Inline_Kensa_Taken != null && (
+          <Row label={isJa ? "インライン検査済み" : "Already inspected inline"}>{num(record.Inline_Kensa_Taken)} {isJa ? "個（この記録はその残り）" : "pcs (this record = the rest of the run)"}</Row>
+        )}
+        {record.Spare_Added != null && <Row label={isJa ? "予備で補充" : "Refilled from spare"}>{num(record.Spare_Added)}</Row>}
+        {parents.length > 0 && <Row label={isJa ? "最初の検査記録" : "First kensa record(s)"}><span className="font-mono">{parents.join(", ")}</span></Row>}
+        {record.Source_Run_ID && <Row label="Run ID"><span className="font-mono">{record.Source_Run_ID}</span></Row>}
+        {missed.length > 0 && (
+          <div>
+            <p className="text-[11px] font-semibold text-[var(--text-muted)] mb-2 uppercase tracking-[0.04em]">{isJa ? "見逃し（再検査で見つかった不良）" : "Missed (NG found by sai)"}</p>
+            <div className="rounded-[8px] overflow-x-auto border border-[var(--border)]">
+              <table className="w-full">
+                <thead className="bg-[var(--surface-raised)] border-b border-[var(--border)]">
+                  <tr><th className={th}>{isJa ? "最初の検査者" : "First inspector"}</th><th className={th}>{isJa ? "不良" : "NG"}</th><th className={th}>{isJa ? "箱" : "Boxes"}</th></tr>
+                </thead>
+                <tbody>
+                  {missed.map((m, i) => (
+                    <tr key={i} className="border-b border-[var(--border)] last:border-0">
+                      <td className={td}>{m.worker || "—"}</td>
+                      <td className={`${td} font-mono ${Number(m.ng) > 0 ? "text-[var(--semantic-error)] font-semibold" : ""}`}>{num(m.ng)}</td>
+                      <td className={`${td} font-mono`}>{toArr(m.boxes).join(", ")}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+        {printed.length > 0 && (
+          <div>
+            <p className="text-[11px] font-semibold text-[var(--text-muted)] mb-2 uppercase tracking-[0.04em]">{isJa ? "ラベルを印刷した箱" : "Boxes labelled"} ({printed.length})</p>
+            <div className="rounded-[8px] overflow-x-auto border border-[var(--border)]">
+              <table className="w-full">
+                <thead className="bg-[var(--surface-raised)] border-b border-[var(--border)]">
+                  <tr>
+                    <th className={th}>{isJa ? "ボックスID" : "Box ID"}</th>
+                    <th className={th}>{isJa ? "ラベル" : "Label"}</th>
+                    {printed.some((b) => b.qtyIn != null) && <th className={th}>{isJa ? "受入" : "In"}</th>}
+                    {printed.some((b) => b.qtyIn != null) && <th className={th}>{isJa ? "不良" : "NG"}</th>}
+                    {printed.some((b) => Number(b.spareAdded) > 0) && <th className={th}>{isJa ? "予備" : "Spare"}</th>}
+                    <th className={th}>{isJa ? "数量" : "Qty"}</th>
+                    <th className={th}>{isJa ? "再印刷" : "Reprints"}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {printed.map((b, i) => (
+                    <tr key={i} className="border-b border-[var(--border)] last:border-0">
+                      <td className={`${td} font-mono`}>{b.boxId || (isJa ? "（IDなし）" : "(no ID)")}{b.partial ? <span className="ml-1 text-[var(--text-muted)]">{isJa ? "部分" : "partial"}</span> : null}</td>
+                      <td className={td}>{layoutText(b.layout)}</td>
+                      {printed.some((x) => x.qtyIn != null) && <td className={`${td} font-mono`}>{num(b.qtyIn)}</td>}
+                      {printed.some((x) => x.qtyIn != null) && <td className={`${td} font-mono`}>{num(b.ng)}</td>}
+                      {printed.some((x) => Number(x.spareAdded) > 0) && <td className={`${td} font-mono`}>{num(b.spareAdded)}</td>}
+                      <td className={`${td} font-mono`}>{num(b.qty)}</td>
+                      <td className={`${td} font-mono`}>{num(b.reprints)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </CollapsibleSection>
+  );
+}
+
 // ─── KensaTraceSection ────────────────────────────────────────────────────────
 // New-format kensaDB records (box traceability): inputs (Lot_Details), spare lots, label bypass,
 // unlabelled NG and stop calls. Legacy records have none of these, so this renders nothing for them.
@@ -1288,6 +1412,7 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
         )}
 
         {/* New-format kensa: boxes, lots, spare, stop calls (renders nothing for legacy records) */}
+        <OzeKensaSection record={record} />
         <KensaTraceSection record={record} processName={processName} />
 
         {/* Uploaded photos — collapsible */}
