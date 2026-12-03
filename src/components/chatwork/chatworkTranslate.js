@@ -7,7 +7,12 @@ import { translateTextApi } from "../../services/api";
  *  - every result is kept in this browser (localStorage), so a message is translated once per language;
  *  - the panel only asks for messages that are on screen, two at a time.
  */
-export const TRANSLATE_KEY = "chatwork.translateTo"; // "" = off
+/**
+ * Off by default. Turning it on lasts for this browser tab only (sessionStorage: gone when the tab is closed)
+ * and for at most one hour, so it can't be left running by accident.
+ */
+export const TRANSLATE_KEY = "chatwork.translateTo"; // sessionStorage: { code, until }
+export const TRANSLATE_FOR_MS = 60 * 60 * 1000;
 export const TRANSLATE_LANGS = [
   { code: "en", label: "English" },
   { code: "ja", label: "日本語" },
@@ -25,20 +30,28 @@ const MAX_BYTES = 450; // MyMemory accepts up to 500 bytes per request
 const enc = new TextEncoder();
 const bytes = (s) => enc.encode(s).length;
 
-export function readTranslateTo() {
+/** { code, until } while translation is on, else null. */
+export function readTranslate() {
   try {
-    return localStorage.getItem(TRANSLATE_KEY) || "";
-  } catch {
-    return "";
-  }
-}
-export function writeTranslateTo(code) {
-  try {
-    if (code) localStorage.setItem(TRANSLATE_KEY, code);
-    else localStorage.removeItem(TRANSLATE_KEY);
+    localStorage.removeItem(TRANSLATE_KEY); // older builds kept it on forever here
+    const v = JSON.parse(sessionStorage.getItem(TRANSLATE_KEY) || "null");
+    if (v?.code && Number(v.until) > Date.now()) return { code: String(v.code), until: Number(v.until) };
+    sessionStorage.removeItem(TRANSLATE_KEY);
   } catch {
     /* fine */
   }
+  return null;
+}
+/** Turns translation on for one hour (code) or off (""). Returns the new state. */
+export function writeTranslate(code) {
+  const v = code ? { code, until: Date.now() + TRANSLATE_FOR_MS } : null;
+  try {
+    if (v) sessionStorage.setItem(TRANSLATE_KEY, JSON.stringify(v));
+    else sessionStorage.removeItem(TRANSLATE_KEY);
+  } catch {
+    /* fine */
+  }
+  return v;
 }
 
 /** The text worth translating: no tags, names, quotes, files or links. "" when nothing is left. */

@@ -17,7 +17,7 @@ import { ChatworkBody } from "./chatworkBody";
 import { isFileOnlyBody } from "./chatworkParse";
 import { isCadKind, previewableFiles } from "./chatworkFiles";
 import ChatworkTranslation from "./ChatworkTranslation";
-import { readTranslateTo, TRANSLATE_LANGS, writeTranslateTo } from "./chatworkTranslate";
+import { readTranslate, TRANSLATE_LANGS, writeTranslate } from "./chatworkTranslate";
 import ScnaNcPreviewModal from "../scna/ScnaNcPreviewModal";
 import { parsePce } from "../../utils/pceParser";
 import { decodeDxf, parseDxf } from "../../utils/dxfParser";
@@ -370,7 +370,14 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
     [roomId]
   );
   const [profile, setProfile] = useState(null); // { person, anchor }
-  const [translateTo, setTranslateTo] = useState(readTranslateTo); // "" = off
+  const [translate, setTranslate] = useState(readTranslate); // { code, until } | null
+  const translateTo = translate?.code || ""; // "" = off
+  // Switches itself off when the hour is up.
+  useEffect(() => {
+    if (!translate) return undefined;
+    const t = setTimeout(() => setTranslate(readTranslate()), Math.max(0, translate.until - Date.now()) + 500);
+    return () => clearTimeout(t);
+  }, [translate]);
   const [langMenu, setLangMenu] = useState(false);
   const langMenuRef = useRef(null);
   useEffect(() => {
@@ -382,8 +389,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
     return () => document.removeEventListener("mousedown", onDown);
   }, [langMenu]);
   const chooseLang = (code) => {
-    writeTranslateTo(code);
-    setTranslateTo(code);
+    setTranslate(writeTranslate(code));
     setLangMenu(false);
   };
   const openProfile = (account, e) => {
@@ -410,7 +416,14 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
           <button
             type="button"
             onClick={() => setLangMenu((v) => !v)}
-            title={isJa ? "翻訳" : "Translate"}
+            title={
+              translate
+                ? (() => {
+                    const at = new Date(translate.until).toLocaleTimeString(isJa ? "ja-JP" : "en-US", { hour: "2-digit", minute: "2-digit" });
+                    return isJa ? `翻訳中（${at}に自動オフ）` : `Translating (turns off at ${at})`;
+                  })()
+                : isJa ? "翻訳" : "Translate"
+            }
             aria-label={isJa ? "翻訳" : "Translate"}
             aria-expanded={langMenu}
             className={`flex h-8 items-center gap-1 rounded-[6px] px-1.5 text-[12px] font-bold ${translateTo ? "bg-[var(--freya-blue-subtle)] text-[var(--freya-blue)]" : "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"}`}
@@ -421,7 +434,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
           {langMenu && (
             <div role="menu" className="absolute right-0 top-full z-20 mt-1 w-[210px] overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface-raised)] py-1 shadow-[var(--shadow-2)]">
               <p className="px-3 pb-1 pt-1.5 text-[11px] leading-snug text-[var(--text-muted)]">
-                {isJa ? "画面に表示されたメッセージだけを翻訳します" : "Only messages you scroll to are translated"}
+                {isJa ? "画面に表示されたメッセージだけを翻訳します。1時間後、またはタブを閉じると自動でオフになります" : "Only messages you scroll to are translated. Turns itself off after 1 hour or when you close the tab"}
               </p>
               {TRANSLATE_LANGS.map((l) => (
                 <button
