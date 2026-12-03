@@ -6,7 +6,7 @@ import QualityTrendChart from "./QualityTrendChart";
 import DefectBarChart from "./DefectBarChart";
 import DefectDistributionChart from "./DefectDistributionChart";
 import FactoryDefectsChart from "./FactoryDefectsChart";
-import { resolveDefectLabels } from "./defectLabelUtils";
+import { resolveDefectLabels, buildDefectSeries } from "./defectLabelUtils";
 
 const PROCESSES = [
   { key: "kensaDB", labelJa: "検査 (kensaDB)", labelEn: "Inspection (kensaDB)", icon: "search_check" },
@@ -89,6 +89,7 @@ export default function QualityAnalyticsView({
   const factoryStats = analyticsData?.factoryStats || [];
   const defectAnalysis = analyticsData?.defectAnalysis || [];
   const defectDefinitions = analyticsData?.defectDefinitions || [];
+  const dynamicDefects = analyticsData?.dynamicDefects || []; // 不良管理 Defects[] totals
 
   const [activeModel, setActiveModel] = useState("");
 
@@ -115,8 +116,7 @@ export default function QualityAnalyticsView({
   // Calculate highest defect mode from defectAnalysis using dynamic defect labels
   let topDefectName = "—";
   let topDefectCount = 0;
-  if (defectAnalysis.length > 0) {
-    const analysis = defectAnalysis[0];
+  if (defectAnalysis.length > 0 || dynamicDefects.length > 0) {
     const labels = resolveDefectLabels({
       collectionName: collection,
       defectAnalysis,
@@ -124,16 +124,10 @@ export default function QualityAnalyticsView({
       selectedModel: activeModel,
       isJa,
     });
-    const fields = analysis.defectFields || [
-      "counter1Total", "counter2Total", "counter3Total", "counter4Total",
-      "counter5Total", "counter6Total", "counter7Total", "counter8Total",
-      "counter9Total", "counter10Total", "counter11Total", "counter12Total"
-    ];
-    fields.forEach((field, i) => {
-      const val = Number(analysis[field] || 0);
-      if (val > topDefectCount) {
-        topDefectCount = val;
-        topDefectName = labels[i] || `Counter ${i + 1}`;
+    buildDefectSeries({ analysis: defectAnalysis[0] || {}, labels, dynamicDefects, isJa }).forEach((item) => {
+      if (item.count > topDefectCount) {
+        topDefectCount = item.count;
+        topDefectName = item.label;
       }
     });
   }
@@ -256,6 +250,7 @@ export default function QualityAnalyticsView({
           <DefectBarChart
             defectAnalysis={defectAnalysis}
             defectDefinitions={defectDefinitions}
+            dynamicDefects={dynamicDefects}
             collectionName={collection}
             activeModel={activeModel}
             onModelChange={setActiveModel}
@@ -267,6 +262,7 @@ export default function QualityAnalyticsView({
           <DefectDistributionChart
             defectAnalysis={defectAnalysis}
             defectDefinitions={defectDefinitions}
+            dynamicDefects={dynamicDefects}
             collectionName={collection}
             activeModel={activeModel}
             onModelChange={setActiveModel}

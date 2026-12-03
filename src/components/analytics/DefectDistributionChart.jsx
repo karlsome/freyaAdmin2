@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useMemo } from "react";
 import ChartJS from "./chartSetup";
 import { useLanguage } from "../../contexts/LanguageContext";
-import { resolveDefectLabels } from "./defectLabelUtils";
+import { resolveDefectLabels, buildDefectSeries } from "./defectLabelUtils";
 
 const DEFECT_COLORS = [
   "#EF4444", "#F59E0B", "#10B981", "#3B82F6", "#8B5CF6",
@@ -12,6 +12,7 @@ const DEFECT_COLORS = [
 export default function DefectDistributionChart({
   defectAnalysis = [],
   defectDefinitions = [],
+  dynamicDefects = [],
   collectionName = "kensaDB",
   activeModel = "",
   onModelChange,
@@ -26,13 +27,6 @@ export default function DefectDistributionChart({
     return defectDefinitions.map((d) => d?.モデル).filter(Boolean);
   }, [defectDefinitions]);
 
-  const analysis = defectAnalysis[0] || {};
-  const defectFields = analysis.defectFields || [
-    "counter1Total", "counter2Total", "counter3Total", "counter4Total",
-    "counter5Total", "counter6Total", "counter7Total", "counter8Total",
-    "counter9Total", "counter10Total", "counter11Total", "counter12Total"
-  ];
-
   const fullLabels = useMemo(() => {
     return resolveDefectLabels({
       collectionName,
@@ -44,17 +38,11 @@ export default function DefectDistributionChart({
   }, [collectionName, defectAnalysis, defectDefinitions, activeModel, isJa]);
 
   const { items, total } = useMemo(() => {
+    // Fixed counters + dynamic 不良管理 defects (Defects[]), merged by name
     const list = [];
-    defectFields.forEach((field, i) => {
-      const val = Number(analysis[field] || 0);
-      if (val > 0) {
-        list.push({
-          index: i,
-          field,
-          label: fullLabels[i] || `Counter ${i + 1}`,
-          count: val,
-          color: DEFECT_COLORS[i % DEFECT_COLORS.length],
-        });
+    buildDefectSeries({ analysis: defectAnalysis[0] || {}, labels: fullLabels, dynamicDefects, isJa }).forEach((s, i) => {
+      if (s.count > 0) {
+        list.push({ index: i, label: s.label, count: s.count, color: DEFECT_COLORS[i % DEFECT_COLORS.length] });
       }
     });
 
@@ -69,7 +57,7 @@ export default function DefectDistributionChart({
     withPct.sort((a, b) => b.count - a.count);
 
     return { items: withPct, total: sum };
-  }, [analysis, defectFields, fullLabels]);
+  }, [defectAnalysis, dynamicDefects, fullLabels, isJa]);
 
   const hasData = items.length > 0;
 

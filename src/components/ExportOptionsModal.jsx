@@ -76,6 +76,16 @@ function flattenObject(obj, prefix = '') {
       continue;
     }
 
+    // Dynamic defect list (不良管理): Defects: [{ id, jp, en, count }] -> one column per defect name
+    // ("不良: キズ"), so the same defect lines up across records instead of Defects[0].jp / Defects[0].count.
+    if (key === 'Defects' && !prefix && Array.isArray(obj[key]) && obj[key].every(d => d && typeof d === 'object' && 'count' in d)) {
+      for (const d of obj[key]) {
+        const col = `不良: ${d.jp || d.en || d.id || '?'}`;
+        flattened[col] = (Number(flattened[col]) || 0) + (Number(d.count) || 0);
+      }
+      continue;
+    }
+
     if (obj[key] === null || obj[key] === undefined) {
       flattened[prefix + key] = '';
     } else if (typeof obj[key] === 'object' && !Array.isArray(obj[key])) {
