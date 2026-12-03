@@ -1,0 +1,137 @@
+/* Chat reading comfort: a Japanese universal-design font, normal spacing, near-black text,
+   plain bubbles (like Chatwork / Messenger) instead of the app's light, tight Inter look. */
+.chatwork-panel {
+  --cw-text: #111827;
+  --cw-bubble: #f0f2f5;
+  --cw-bubble-mine: #dbe7fe;
+  --cw-for-me: #e3f4ee;
+  --cw-pill-to-bg: #7fcfb6;
+  --cw-pill-to-text: #0b3b2e;
+  font-family: "BIZ UDPGothic", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, "Noto Sans JP", system-ui, sans-serif;
+  letter-spacing: normal;
+  color: var(--cw-text);
+}
+.dark .chatwork-panel {
+  --cw-text: #f3f4f6;
+  --cw-bubble: #1f2937;
+  --cw-bubble-mine: #1e3a8a;
+  --cw-for-me: #123a30;
+  --cw-pill-to-bg: #3f9f83;
+  --cw-pill-to-text: #ffffff;
+}
+.chatwork-panel input,
+.chatwork-panel textarea,
+.chatwork-panel button {
+  font-family: inherit;
+  letter-spacing: normal;
+}
+.cw-bubble {
+  background: var(--cw-bubble);
+  color: var(--cw-text);
+  font-size: 13.5px;
+  line-height: 1.6;
+  word-break: auto-phrase; /* Japanese wraps at phrase boundaries (Chrome/Edge), plain wrapping elsewhere */
+}
+.cw-bubble--mine {
+  background: var(--cw-bubble-mine);
+}
+
+.chatwork-panel {
+  animation: chatwork-slide-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Floats above the page: strong, soft shadow so the white panel never blends into a white page. */
+  box-shadow:
+    0 24px 60px -12px rgba(15, 23, 42, 0.28),
+    0 8px 20px -6px rgba(15, 23, 42, 0.14),
+    -1px 0 0 rgba(15, 23, 42, 0.04);
+}
+.dark .chatwork-panel {
+  box-shadow:
+    0 24px 60px -12px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+.chatwork-bubble {
+  animation: chatwork-pop 200ms ease-out;
+  transition: right 200ms ease, background-color 150ms ease, transform 150ms ease;
+}
+/* Dashboard 3D view: its machine drawer sits bottom-right with buttons in its footer —
+   step the bubble to the drawer's left instead of covering them. */
+body:has(.twin-drawer) .chatwork-bubble {
+  right: 372px;
+}
+@media (max-width: 640px) {
+  body:has(.twin-drawer) .chatwork-bubble {
+    display: none;
+  }
+}
+.chatwork-bubble-ping {
+  box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+  animation: chatwork-ping 2s ease-out infinite;
+}
+
+@keyframes chatwork-slide-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes chatwork-pop {
+  from {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes chatwork-ping {
+  0% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 14px rgba(220, 38, 38, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chatwork-panel,
+  .chatwork-bubble,
+  .chatwork-bubble-ping {
+    animation: none;
+  }
+}
+
+/* Messages To me / To all / replying to me: whole row tinted green, like Chatwork. */
+.cw-row--for-me {
+  margin-inline: -0.75rem;
+  padding-inline: 0.75rem;
+  padding-top: 0.625rem;
+  padding-bottom: 0.5rem;
+  background: var(--cw-for-me);
+}
+.cw-pill-to {
+  background: var(--cw-pill-to-bg);
+  color: var(--cw-pill-to-text);
+}
+
+/* No bubbles: every message (own ones too) is plain text aligned under the name, like Chatwork.
+   Delete this block to bring the grey/blue bubbles back. */
+.chatwork-panel .cw-bubble {
+  background: transparent;
+  padding: 0 0.25rem 0.125rem 0;
+  border-radius: 0;
+}
+
+/* Faint line where a new person (or a new message group) starts, so plain-text messages don't run together. */
+.cw-row--new-sender {
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  margin-top: 0.5rem;
+}
+.cw-row--for-me.cw-row--new-sender {
+  border-top-color: transparent; /* the green band already separates it */
+}

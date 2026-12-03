@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-
 import Sidebar from "./components/Sidebar";
 import { fetchNgInspectionCount } from "./services/api";
 import TopNav from "./components/TopNav";
+import ChatworkDock from "./components/chatwork/ChatworkDock";
 import DashboardPage from "./pages/DashboardPage";
 import FactoriesPage from "./pages/FactoriesPage";
 import FactoryDetailPage from "./pages/FactoryDetailPage";
@@ -271,6 +272,7 @@ function App() {
               <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
           </main>
+          <ChatworkDock onSignOut={handleLogout} />
         </>
       )}
 
