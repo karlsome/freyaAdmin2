@@ -7,7 +7,10 @@ import {
   fetchChatworkFileUrl,
   fetchChatworkMembers,
   fetchChatworkMessages,
+  deleteChatworkMessage,
+  editChatworkMessage,
   markChatworkRead,
+  markChatworkUnread,
   sendChatworkMessage,
   uploadChatworkFile,
 } from "../../services/chatworkApi";
@@ -66,7 +69,7 @@ function isForMe(body, accountId) {
   return new RegExp(`\\[To:${id}\\]|\\[rp aid=${id}\\b`).test(text);
 }
 
-export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, onError, findDirectRoom, onOpenRoom }) {
+export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, onUnread, onError, findDirectRoom, onOpenRoom }) {
   const roomId = room.room_id;
   const [messages, setMessages] = useState(null);
   const [members, setMembers] = useState([]);
@@ -76,6 +79,9 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
   const [toOpen, setToOpen] = useState(false);
   const [quickFor, setQuickFor] = useState(null); // message_id whose quick replies are showing
   const [quickSending, setQuickSending] = useState(false);
+  const [editing, setEditing] = useState(null); // { id, text } — editing one of my messages
+  const [confirmDelete, setConfirmDelete] = useState(null); // message_id waiting for "Delete?" confirmation
+  const [busyId, setBusyId] = useState(null); // message_id being saved / deleted / marked unread
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
   const [capturing, setCapturing] = useState(false);
@@ -278,6 +284,57 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
       sendFailed(e);
     } finally {
       setQuickSending(false);
+    }
+  }
+
+  async function saveEdit() {
+    if (!editing || busyId) return;
+    const body = editing.text.trim();
+    const original = (messages || []).find((m) => m.message_id === editing.id)?.body;
+    if (!body || body === original?.trim()) {
+      setEditing(null);
+      return;
+    }
+    setBusyId(editing.id);
+    setSendError("");
+    try {
+      await editChatworkMessage(roomId, editing.id, body);
+      setEditing(null);
+      await loadMessages();
+    } catch (e) {
+      sendFailed(e);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function deleteMessage(id) {
+    if (busyId) return;
+    setBusyId(id);
+    setSendError("");
+    try {
+      await deleteChatworkMessage(roomId, id);
+      setConfirmDelete(null);
+      await loadMessages();
+    } catch (e) {
+      sendFailed(e);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  // Chatwork marks this message and every later one unread; then we leave the chat so it is not read again at once.
+  async function markUnread(id) {
+    if (busyId) return;
+    setBusyId(id);
+    setSendError("");
+    try {
+      const counts = await markChatworkUnread(roomId, id);
+      lastMarked.current = null;
+      onUnread?.(roomId, counts);
+    } catch (e) {
+      sendFailed(e);
+      setBusyId(null);
     }
   }
 
@@ -493,6 +550,7 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
               const mine = String(m.account.account_id) === String(me?.accountId);
               const forMe = !mine && isForMe(m.body, me?.accountId);
               const fileOnly = isFileOnlyBody(m.body);
+              const deleted = m.body === "[deleted]"; // Chatwork keeps deleted messages with this body
               return (
                 <li key={m.message_id}>
                   {newDay && (
@@ -518,12 +576,47 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                         </div>
                       )}
                       <div className="relative flex items-start">
+                        {deleted ? (
+                          <div className="flex items-center gap-1 py-0.5 text-[12.5px] italic text-[var(--text-muted)]">
+                            <span className="material-symbols-outlined not-italic" style={{ fontSize: 15 }}>block</span>
+                            {isJa ? "このメッセージは削除されました" : "Message deleted"}
+                          </div>
+                        ) : editing?.id === m.message_id ? (
+                          <div className="min-w-0 flex-1 pr-1">
+                            <textarea
+                              autoFocus
+                              value={editing.text}
+                              onChange={(e) => setEditing((ed) => ed && { ...ed, text: e.target.value })}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") {
+                                  e.stopPropagation();
+                                  setEditing(null);
+                                } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                                  e.preventDefault();
+                                  saveEdit();
+                                }
+                              }}
+                              rows={Math.min(10, Math.max(2, editing.text.split("\n").length))}
+                              className="w-full resize-y rounded-[8px] border border-[var(--freya-blue)] bg-[var(--surface)] px-2.5 py-1.5 text-[13.5px] leading-[1.55] text-[var(--cw-text)] outline-none"
+                            />
+                            <div className="mt-1 flex items-center gap-2 text-[11.5px] text-[var(--text-muted)]">
+                              <button type="button" onClick={saveEdit} disabled={busyId === m.message_id} className="rounded-[6px] bg-[var(--freya-blue)] px-2.5 py-1 font-semibold text-white hover:bg-[var(--freya-blue-hover)] disabled:opacity-60">
+                                {busyId === m.message_id ? (isJa ? "保存中…" : "Saving…") : isJa ? "保存" : "Save"}
+                              </button>
+                              <button type="button" onClick={() => setEditing(null)} className="rounded-[6px] border border-[var(--border)] px-2.5 py-1 font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]">
+                                {isJa ? "キャンセル" : "Cancel"}
+                              </button>
+                              <span>{isJa ? "Enterで保存・Escでキャンセル" : "Enter to save · Esc to cancel"}</span>
+                            </div>
+                          </div>
+                        ) : (
                         <div lang="ja" className={fileOnly ? "min-w-0 max-w-full whitespace-pre-wrap break-words" : `cw-bubble ${mine ? "cw-bubble--mine" : ""} min-w-0 max-w-full whitespace-pre-wrap break-words rounded-[16px] px-3.5 py-2 ${grouped ? "rounded-tl-[6px]" : ""}`}>
                           <ChatworkBody body={m.body} isJa={isJa} nameOf={nameOf} timeOf={timeOf} onOpenFile={openFile} roomId={roomId} onPreviewFile={(p) => openPreview(i, p)} />
                           {m.update_time > 0 && <span className="ml-1 text-[11px] text-[var(--text-muted)]">{isJa ? "（編集済）" : "(edited)"}</span>}
                         </div>
+                        )}
                         {/* Floats over the bottom-right edge of the message so the bubble can use the full width. */}
-                        <div className={`absolute bottom-0 right-1 z-[1] translate-y-1/2 flex gap-0.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] p-0.5 shadow-[var(--shadow-1)] group-hover:visible focus-within:visible ${quickFor === m.message_id ? "visible" : "invisible"}`}>
+                        <div className={`absolute bottom-0 right-1 z-[1] translate-y-1/2 flex gap-0.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised)] p-0.5 shadow-[var(--shadow-1)] group-hover:visible focus-within:visible ${quickFor === m.message_id || confirmDelete === m.message_id ? "visible" : "invisible"} ${editing?.id === m.message_id || deleted ? "hidden" : ""}`}>
                           {room.role !== "readonly" && (
                             <button
                               type="button"
@@ -540,6 +633,21 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                           <button type="button" onClick={() => quote(m)} title={isJa ? "引用" : "Quote"} className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
                             <span className="material-symbols-outlined" style={{ fontSize: 17 }}>format_quote</span>
                           </button>
+                          {mine && room.role !== "readonly" && !fileOnly && (
+                            <button type="button" onClick={() => { setConfirmDelete(null); setEditing({ id: m.message_id, text: m.body }); }} title={isJa ? "編集" : "Edit"} className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">
+                              <span className="material-symbols-outlined" style={{ fontSize: 17 }}>edit</span>
+                            </button>
+                          )}
+                          {mine && room.role !== "readonly" && (
+                            <button type="button" onClick={() => setConfirmDelete((id) => (id === m.message_id ? null : m.message_id))} title={isJa ? "削除" : "Delete"} className={`${confirmDelete === m.message_id ? "bg-[var(--surface-hover)] !text-[var(--status-defect)] " : ""}flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--status-defect)]`}>
+                              <span className="material-symbols-outlined" style={{ fontSize: 17 }}>delete</span>
+                            </button>
+                          )}
+                          {!mine && (
+                            <button type="button" onClick={() => markUnread(m.message_id)} disabled={busyId === m.message_id} title={isJa ? "ここから未読にする" : "Mark unread from here"} className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-50">
+                              <span className="material-symbols-outlined" style={{ fontSize: 17 }}>mark_chat_unread</span>
+                            </button>
+                          )}
                           <a
                             href={chatworkMessageUrl(roomId, m.message_id)}
                             target="_blank"
@@ -551,7 +659,20 @@ export default function ChatworkRoom({ room, me, isJa, active, onBack, onRead, o
                           </a>
                         </div>
                       </div>
-                      {translateTo && !fileOnly && <ChatworkTranslation messageId={m.message_id} body={m.body} target={translateTo} isJa={isJa} />}
+                      {confirmDelete === m.message_id && (
+                        <div role="alertdialog" className="mt-5 flex flex-wrap items-center gap-2 rounded-[8px] border border-[var(--status-defect)] bg-[var(--surface)] px-2.5 py-1.5 text-[12.5px] text-[var(--cw-text)]">
+                          <span className="font-semibold">{isJa ? "このメッセージを削除しますか？全員のChatworkから消え、元に戻せません。" : "Delete this message? It's removed for everyone in Chatwork and can't be undone."}</span>
+                          <span className="ml-auto flex gap-1.5">
+                            <button type="button" onClick={() => deleteMessage(m.message_id)} disabled={busyId === m.message_id} className="rounded-[6px] bg-[var(--status-defect)] px-2.5 py-1 font-semibold text-white hover:opacity-90 disabled:opacity-60">
+                              {busyId === m.message_id ? (isJa ? "削除中…" : "Deleting…") : isJa ? "削除" : "Delete"}
+                            </button>
+                            <button type="button" onClick={() => setConfirmDelete(null)} className="rounded-[6px] border border-[var(--border)] px-2.5 py-1 font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]">
+                              {isJa ? "キャンセル" : "Cancel"}
+                            </button>
+                          </span>
+                        </div>
+                      )}
+                      {translateTo && !fileOnly && editing?.id !== m.message_id && <ChatworkTranslation messageId={m.message_id} body={m.body} target={translateTo} isJa={isJa} />}
                       {quickFor === m.message_id && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           {QUICK_REPLIES.map((q) => (

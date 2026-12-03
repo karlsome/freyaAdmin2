@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Runs `fn` now and then every `ms` while `enabled` and the browser tab is visible.
+ * Runs `fn` now and then every `ms` while `enabled` and the browser tab is visible. While the tab is hidden it
+ * stops, or with `hiddenMs` keeps going at that slower pace (browsers slow hidden tabs to about once a minute).
  * The next run is scheduled after the previous one finishes, so slow answers never pile up.
  */
-export function usePoll(fn, ms, enabled = true) {
+export function usePoll(fn, ms, enabled = true, { hiddenMs = 0 } = {}) {
   const fnRef = useRef(fn);
   useEffect(() => {
     fnRef.current = fn;
@@ -19,7 +20,7 @@ export function usePoll(fn, ms, enabled = true) {
       // A run stuck for over a minute (should not happen: requests time out) no longer blocks new ones.
       if (!alive || (running && Date.now() - running < 60_000)) return;
       clearTimeout(timer);
-      if (document.hidden) return; // resumes on visibilitychange
+      if (document.hidden && !hiddenMs) return; // resumes on visibilitychange
       const me = Date.now();
       running = me;
       try {
@@ -29,7 +30,7 @@ export function usePoll(fn, ms, enabled = true) {
       } finally {
         if (running === me) {
           running = 0;
-          if (alive) timer = setTimeout(tick, ms);
+          if (alive) timer = setTimeout(tick, document.hidden && hiddenMs ? hiddenMs : ms);
         }
       }
     };
@@ -48,7 +49,7 @@ export function usePoll(fn, ms, enabled = true) {
       window.removeEventListener("focus", onVisible);
       window.removeEventListener("online", onVisible);
     };
-  }, [ms, enabled]);
+  }, [ms, enabled, hiddenMs]);
 }
 
 export function relativeTime(sec, isJa) {

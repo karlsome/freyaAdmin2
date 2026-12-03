@@ -56,6 +56,9 @@ export const fetchChatworkRooms = () => call("rooms").then((r) => r.rooms || [])
 export const fetchChatworkMessages = (roomId) => call(`rooms/${roomId}/messages`).then((r) => r.messages || []);
 export const fetchChatworkMembers = (roomId) => call(`rooms/${roomId}/members`).then((r) => r.members || []);
 export const sendChatworkMessage = (roomId, body) => call(`rooms/${roomId}/messages`, { method: "POST", body: { body } });
+export const editChatworkMessage = (roomId, messageId, body) => call(`rooms/${roomId}/messages/${messageId}`, { method: "PUT", body: { body } });
+export const deleteChatworkMessage = (roomId, messageId) => call(`rooms/${roomId}/messages/${messageId}`, { method: "DELETE" });
+export const markChatworkUnread = (roomId, messageId) => call(`rooms/${roomId}/unread`, { method: "PUT", body: { messageId } });
 export const markChatworkRead = (roomId, messageId) => call(`rooms/${roomId}/read`, { method: "PUT", body: { messageId } });
 export const CHATWORK_MAX_FILE_BYTES = 5 * 1024 * 1024;
 export function uploadChatworkFile(roomId, file, message = "") {

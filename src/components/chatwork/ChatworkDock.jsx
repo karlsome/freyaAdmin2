@@ -20,6 +20,7 @@ import "./chatwork.css";
 const STATUS_POLL_CLOSED_MS = 15 * 1000; // ~20 calls per 5 min per person (Chatwork allows 300)
 const STATUS_POLL_OPEN_MS = 15 * 1000;
 const ROOMS_POLL_MS = 20 * 1000;
+const STATUS_POLL_HIDDEN_MS = 2 * 60 * 1000; // freyaAdmin on another tab / minimized: still chime + pulse
 const OPEN_KEY = "chatwork.panel";
 const CHATWORK_ICON = `${import.meta.env.BASE_URL}chatwork-icon.png`; // official app icon (public/)
 
@@ -113,7 +114,7 @@ export default function ChatworkDock({ onSignOut }) {
         .catch(handleError),
     [handleError]
   );
-  usePoll(loadStatus, open ? STATUS_POLL_OPEN_MS : STATUS_POLL_CLOSED_MS, configured && connected);
+  usePoll(loadStatus, open ? STATUS_POLL_OPEN_MS : STATUS_POLL_CLOSED_MS, configured && connected, { hiddenMs: STATUS_POLL_HIDDEN_MS });
 
   const loadRooms = useCallback(
     () =>
@@ -195,6 +196,21 @@ export default function ChatworkDock({ onSignOut }) {
     setRoomId(null);
   }
 
+  // After "mark unread": back to the list (staying in the chat would mark it read again), no chime for our own change.
+  const onRoomUnread = useCallback(
+    (id, counts) => {
+      setRoomId(null);
+      setRooms((rs) => rs && rs.map((r) => (r.room_id === id ? { ...r, unread_num: counts?.unreadNum ?? r.unread_num, mention_num: counts?.mentionNum ?? r.mention_num } : r)));
+      fetchChatworkStatus()
+        .then((s) => {
+          lastUnread.current = s.unread_num;
+          setStatus(s);
+        })
+        .catch(handleError);
+      loadRooms();
+    },
+    [handleError, loadRooms]
+  );
   const onRoomRead = useCallback(
     (id) => {
       setRooms((rs) => rs && rs.map((r) => (r.room_id === id ? { ...r, unread_num: 0, mention_num: 0 } : r)));
@@ -264,7 +280,7 @@ export default function ChatworkDock({ onSignOut }) {
     );
   } else if (roomId) {
     body = openRoom ? (
-      <ChatworkRoom key={roomId} room={openRoom} me={conn.account} isJa={isJa} active={open} onBack={() => setRoomId(null)} onRead={onRoomRead} onError={handleError} findDirectRoom={findDirectRoom} onOpenRoom={setRoomId} />
+      <ChatworkRoom key={roomId} room={openRoom} me={conn.account} isJa={isJa} active={open} onBack={() => setRoomId(null)} onRead={onRoomRead} onUnread={onRoomUnread} onError={handleError} findDirectRoom={findDirectRoom} onOpenRoom={setRoomId} />
     ) : rooms ? (
       <EmptyState icon="search_off" title={isJa ? "チャットが見つかりません" : "Chat not found"}>
         <button type="button" onClick={() => setRoomId(null)} className="freya-btn-secondary mt-3">{isJa ? "一覧に戻る" : "Back to chats"}</button>
