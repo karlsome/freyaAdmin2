@@ -71,3 +71,40 @@ export function wrapLabelToLines(label, maxCharsPerLine = 18) {
 
   return lines.length > 1 ? lines : label;
 }
+
+const DEFAULT_DEFECT_FIELDS = Array.from({ length: 12 }, (_, i) => `counter${i + 1}Total`);
+
+/**
+ * One defect series for the charts: the fixed breakdown (Counters counter-1..12 on kensaDB, fixed fields on
+ * press / slit / SRS) plus the dynamic defect list (不良管理) totals the server sends as `dynamicDefects`
+ * ([{ id, jp, en, count }], from records with Defects[]). Entries with the same name are added together.
+ * With no dynamic totals the result is the fixed breakdown exactly as before (zeros included); with dynamic
+ * totals, fixed entries that are 0 are left out so the 12 empty generic counters do not crowd the chart.
+ * Returns [{ label, count }].
+ */
+export function buildDefectSeries({ analysis = {}, labels = [], dynamicDefects = [], isJa = true }) {
+  const fields = analysis.defectFields || DEFAULT_DEFECT_FIELDS;
+  const dyn = (Array.isArray(dynamicDefects) ? dynamicDefects : [])
+    .map((d) => ({
+      label: String((isJa ? d?.jp || d?.en : d?.en || d?.jp) || d?.id || "?").trim(),
+      count: Number(d?.count) || 0,
+    }))
+    .filter((d) => d.count > 0);
+  const fixed = fields.map((field, i) => ({
+    label: labels[i] || (isJa ? `カウンター${i + 1}` : `Counter ${i + 1}`),
+    count: Number(analysis[field] || 0),
+  }));
+  if (!dyn.length) return fixed;
+  const out = [];
+  const byLabel = new Map();
+  for (const item of [...fixed.filter((f) => f.count > 0), ...dyn]) {
+    const hit = byLabel.get(item.label);
+    if (hit) hit.count += item.count;
+    else {
+      const entry = { ...item };
+      byLabel.set(item.label, entry);
+      out.push(entry);
+    }
+  }
+  return out;
+}

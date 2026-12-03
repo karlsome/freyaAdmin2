@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import ChartJS from "./chartSetup";
 import { useLanguage } from "../../contexts/LanguageContext";
-import { resolveDefectLabels, wrapLabelToLines } from "./defectLabelUtils";
+import { resolveDefectLabels, wrapLabelToLines, buildDefectSeries } from "./defectLabelUtils";
 
 const DEFECT_COLORS = [
   "#EF4444", "#F59E0B", "#10B981", "#3B82F6", "#8B5CF6",
@@ -12,6 +12,7 @@ const DEFECT_COLORS = [
 export default function DefectBarChart({
   defectAnalysis = [],
   defectDefinitions = [],
+  dynamicDefects = [],
   collectionName = "kensaDB",
   activeModel = "",
   onModelChange,
@@ -40,26 +41,19 @@ export default function DefectBarChart({
     return defectDefinitions.map((d) => d?.モデル).filter(Boolean);
   }, [defectDefinitions]);
 
-  const analysis = defectAnalysis[0] || {};
-  const defectFields = analysis.defectFields || [
-    "counter1Total", "counter2Total", "counter3Total", "counter4Total",
-    "counter5Total", "counter6Total", "counter7Total", "counter8Total",
-    "counter9Total", "counter10Total", "counter11Total", "counter12Total"
-  ];
-
-  const rawLabels = useMemo(() => {
-    return resolveDefectLabels({
+  // Fixed counters + dynamic 不良管理 defects (Defects[]), merged by name
+  const series = useMemo(() => {
+    const labels = resolveDefectLabels({
       collectionName,
       defectAnalysis,
       defectDefinitions,
       selectedModel: activeModel,
       isJa,
     });
-  }, [collectionName, defectAnalysis, defectDefinitions, activeModel, isJa]);
-
-  const data = useMemo(() => {
-    return defectFields.map((field) => Number(analysis[field] || 0));
-  }, [analysis, defectFields]);
+    return buildDefectSeries({ analysis: defectAnalysis[0] || {}, labels, dynamicDefects, isJa });
+  }, [collectionName, defectAnalysis, defectDefinitions, dynamicDefects, activeModel, isJa]);
+  const rawLabels = useMemo(() => series.map((s) => s.label), [series]);
+  const data = useMemo(() => series.map((s) => s.count), [series]);
 
   const totalDefects = useMemo(() => {
     return data.reduce((sum, v) => sum + v, 0);

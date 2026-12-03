@@ -97,7 +97,7 @@ function SearchBox({ value, onChange, placeholder }) {
 }
 
 const EMPTY_USER_FORM = { firstName: "", lastName: "", email: "", username: "", password: "", role: "", factory: [] };
-const EMPTY_WORKER_FORM = { Name: "", "ID number": "", 部署: [], Picture: "" };
+const EMPTY_WORKER_FORM = { Name: "", "ID number": "", 部署: [], Picture: "", needsSaiKensa: false };
 
 export default function UserManagementPage() {
   const { language } = useLanguage();
@@ -424,6 +424,7 @@ export default function UserManagementPage() {
       "ID number": worker["ID number"] || "",
       部署: toDepartmentArray(worker),
       Picture: worker.Picture || "",
+      needsSaiKensa: !!worker.needsSaiKensa,
     });
   }
 
@@ -463,6 +464,7 @@ export default function UserManagementPage() {
         "ID number": workerForm["ID number"].trim(),
         部署: workerForm.部署.join(","),
         Picture: workerForm.Picture.trim(),
+        needsSaiKensa: !!workerForm.needsSaiKensa,
       });
       showNotice("success", tr("Worker created successfully!", "作業者を作成しました"));
       setWorkerForm(EMPTY_WORKER_FORM);
@@ -510,6 +512,29 @@ export default function UserManagementPage() {
         disableCellWrapper: true,
       },
       textColumn("Picture", tr("Picture", "写真"), 220),
+      {
+        // 小瀬 kensa: a new member's inspections always need a 再検査 (sai kensa); their labels print as 再検査待ち
+        key: "needsSaiKensa",
+        label: tr("New staff (re-inspection)", "新人（再検査）"),
+        sortKey: "needsSaiKensa",
+        width: 170,
+        renderCell: (row) => (editingWorkerId === row._id ? (
+          <label className="flex items-center gap-2 text-xs text-[var(--text-primary)] cursor-pointer">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-[var(--status-warning)]"
+              checked={!!workerDraft?.needsSaiKensa}
+              onChange={(e) => setWorkerDraft((d) => ({ ...d, needsSaiKensa: e.target.checked }))}
+            />
+            {tr("Needs re-inspection", "再検査が必要")}
+          </label>
+        ) : row.needsSaiKensa ? (
+          <span className="inline-flex items-center rounded-full bg-[var(--status-warning)]/15 px-2 py-0.5 text-xs font-semibold text-[var(--status-warning)]">
+            {tr("New · re-inspect", "新人・再検査")}
+          </span>
+        ) : <span className="text-xs text-[var(--text-secondary)]">—</span>),
+        disableCellWrapper: true,
+      },
       {
         key: "actions",
         label: tr("Actions", "操作"),
@@ -736,6 +761,21 @@ export default function UserManagementPage() {
           <Field label={tr("Picture URL", "写真URL")} className="md:col-span-2">
             <input className={inputClass} value={workerForm.Picture} onChange={(e) => setWorkerForm((f) => ({ ...f, Picture: e.target.value }))} />
           </Field>
+          <label className="md:col-span-2 flex items-start gap-3 rounded-lg border border-[var(--border)] px-3 py-3 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-[var(--status-warning)]"
+              checked={!!workerForm.needsSaiKensa}
+              onChange={(e) => setWorkerForm((f) => ({ ...f, needsSaiKensa: e.target.checked }))}
+            />
+            <span>
+              <span className="block text-sm font-semibold text-[var(--text-primary)]">{tr("New staff — needs re-inspection", "新人 — 再検査が必要")}</span>
+              <span className="block text-xs text-[var(--text-secondary)]">{tr(
+                "Every inspection by this person needs a second check (sai kensa); their box labels print as 再検査待ち.",
+                "この作業者の検査はすべて再検査（再検査タブレット）が必要になり、箱ラベルは「再検査待ち」で印刷されます。",
+              )}</span>
+            </span>
+          </label>
         </form>
       </ModalShell>
 
