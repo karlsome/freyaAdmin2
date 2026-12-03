@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import PlannerModalShell from "./PlannerModalShell";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { fetchPlannerSessionLogs } from "../../services/plannerApi";
+import { getMaterialLabelImages } from "../../utils/scna";
 
 const dash = (value) => (value === undefined || value === null || value === "" ? "-" : value);
 
@@ -55,7 +56,7 @@ export function PlannerActualProductionModal({ block, onClose }) {
           const images = [
             [isJa ? "初物チェック" : "First-piece check", record.初物チェック画像],
             [isJa ? "終物チェック" : "Last-piece check", record.終物チェック画像],
-            [isJa ? "材料ラベル" : "Material label", Array.isArray(record.materialLabelImages) ? record.materialLabelImages[0] : null],
+            [isJa ? "材料ラベル" : "Material label", getMaterialLabelImages(record)[0]],
           ].filter(([, src]) => src);
 
           return (

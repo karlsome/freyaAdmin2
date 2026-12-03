@@ -48,21 +48,33 @@ export function getDefaultMachineAnalyticsDates() {
   };
 }
 
+// Material label photos live in two shapes in pressDB:
+//  - new:    materialLabelImages: [url, ...] (plus 材料ラベル画像 = first url)
+//  - legacy: 材料ラベル画像: url only, with materialLabelImages missing or []
+// Merge both and drop duplicates so either shape shows its photos.
+export function getMaterialLabelImages(record = {}) {
+  const urls = [];
+  const add = (value) => {
+    if (typeof value === "string" && value.trim() && !urls.includes(value.trim())) urls.push(value.trim());
+  };
+  if (Array.isArray(record?.materialLabelImages)) record.materialLabelImages.forEach(add);
+  const legacy = record?.["材料ラベル画像"];
+  if (Array.isArray(legacy)) legacy.forEach(add);
+  else add(legacy);
+  return urls;
+}
+
 export function getRecordImages(record = {}) {
   const images = [];
 
-  if (Array.isArray(record.materialLabelImages)) {
-    record.materialLabelImages.forEach((url, index) => {
-      if (typeof url === "string" && url.trim()) {
-        images.push({
-          key: `materialLabelImages[${index}]`,
-          label: `Material Label ${index + 1}`,
-          labelJa: `材料ラベル ${index + 1} (Material Label ${index + 1})`,
-          url,
-        });
-      }
+  getMaterialLabelImages(record).forEach((url, index) => {
+    images.push({
+      key: `materialLabelImages[${index}]`,
+      label: `Material Label ${index + 1}`,
+      labelJa: `材料ラベル ${index + 1} (Material Label ${index + 1})`,
+      url,
     });
-  }
+  });
 
   const firstArticleUrl = record["初物チェック画像"] || record["画像"];
   if (typeof firstArticleUrl === "string" && firstArticleUrl.trim()) {
@@ -81,15 +93,6 @@ export function getRecordImages(record = {}) {
       label: "Final Article Check Image",
       labelJa: "終物チェック画像 (Final Article Check Image)",
       url: finalArticleUrl,
-    });
-  }
-
-  if (typeof record["材料ラベル画像"] === "string" && record["材料ラベル画像"].trim()) {
-    images.push({
-      key: "materialLabelImage",
-      label: "Material Label Image",
-      labelJa: "材料ラベル画像 (Material Label Image)",
-      url: record["材料ラベル画像"],
     });
   }
 

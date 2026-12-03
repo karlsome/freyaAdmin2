@@ -15,6 +15,7 @@ import MasterProductDetailModal from "./MasterProductDetailModal";
 import RecordEditModal from "./RecordEditModal";
 import { useLanguage } from "../contexts/LanguageContext";
 import useEscapeClose from "../hooks/useEscapeClose";
+import { getMaterialLabelImages } from "../utils/scna";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 export const PROCESS_ACCENT = {
@@ -1296,9 +1297,7 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
             { label: isJa ? "初物チェック画像" : "Initial Check Image", url: record["初物チェック画像"] },
             { label: isJa ? "終物チェック画像" : "Final Check Image", url: record["終物チェック画像"] },
           ].filter((i) => i.url);
-          const labelImages = Array.isArray(record.materialLabelImages)
-            ? record.materialLabelImages.filter(Boolean)
-            : record["材料ラベル画像"] ? [record["材料ラベル画像"]] : [];
+          const labelImages = getMaterialLabelImages(record);
           // New kensa records: QC defect photos (array of URLs)
           const defectPhotos = Array.isArray(record.defectImages) ? record.defectImages.filter(Boolean) : [];
           const totalCount = checkImages.length + labelImages.length + defectPhotos.length;
