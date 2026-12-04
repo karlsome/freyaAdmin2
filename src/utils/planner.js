@@ -864,36 +864,25 @@ export function saveUnavailableEquipmentToStorage(factory = "", map = {}) {
   }
 }
 
+// A machine is broken only when THAT name was reported. A pair row ("OZNC03,OZNC05") is not broken because
+// one of its machines is: the pair keeps running on the other machine (DCP skips the broken one).
 export function isEquipmentUnavailable(equipmentName = "", unavailableMap = {}) {
   const normalized = String(equipmentName || "").trim();
   if (!normalized || !unavailableMap || typeof unavailableMap !== "object") return false;
-
-  if (unavailableMap[normalized]?.isUnavailable) return true;
-
-  if (normalized.includes(",")) {
-    const parts = normalized.split(",").map((p) => p.trim());
-    return parts.some((part) => unavailableMap[part]?.isUnavailable);
-  }
-
-  return false;
+  return !!unavailableMap[normalized]?.isUnavailable;
 }
 
 export function getEquipmentUnavailableInfo(equipmentName = "", unavailableMap = {}) {
   const normalized = String(equipmentName || "").trim();
   if (!normalized || !unavailableMap || typeof unavailableMap !== "object") return null;
+  return unavailableMap[normalized]?.isUnavailable ? unavailableMap[normalized] : null;
+}
 
-  if (unavailableMap[normalized]?.isUnavailable) return unavailableMap[normalized];
-
-  if (normalized.includes(",")) {
-    const parts = normalized.split(",").map((p) => p.trim());
-    for (const part of parts) {
-      if (unavailableMap[part]?.isUnavailable) {
-        return unavailableMap[part];
-      }
-    }
-  }
-
-  return null;
+// Machines of a pair row that are reported broken on their own, e.g. "OZNC03,OZNC05" -> ["OZNC03"]
+export function getBrokenGroupMembers(equipmentName = "", unavailableMap = {}) {
+  const normalized = String(equipmentName || "").trim();
+  if (!normalized.includes(",") || !unavailableMap || typeof unavailableMap !== "object") return [];
+  return normalized.split(",").map((p) => p.trim()).filter((p) => p && unavailableMap[p]?.isUnavailable);
 }
 
 export function getBrokenDownEquipmentCount(equipmentList = [], unavailableMap = {}) {

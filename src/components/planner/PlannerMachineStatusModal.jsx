@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLanguage } from "../../contexts/LanguageContext";
 import {
   getBrokenDownEquipmentCount,
+  getBrokenGroupMembers,
   getEquipmentUnavailableInfo,
   isEquipmentUnavailable,
 } from "../../utils/planner";
@@ -263,6 +264,7 @@ export default function PlannerMachineStatusModal({
                   filteredEquipment.map((eq) => {
                     const isBroken = isEquipmentUnavailable(eq, unavailableEquipment);
                     const info = isBroken ? getEquipmentUnavailableInfo(eq, unavailableEquipment) : null;
+                    const brokenMembers = isBroken ? [] : getBrokenGroupMembers(eq, unavailableEquipment);
 
                     return (
                       <tr key={eq} className="hover:bg-[var(--surface-hover)]/60 transition-colors">
@@ -292,6 +294,12 @@ export default function PlannerMachineStatusModal({
                                 </span>
                               ) : null}
                             </div>
+                          ) : brokenMembers.length ? (
+                            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                              {isJa
+                                ? `${brokenMembers.join("・")} 停止中（残りの設備で稼働）`
+                                : `${brokenMembers.join(", ")} down (runs on the other machine)`}
+                            </span>
                           ) : (
                             <span className="text-[var(--text-muted)]">—</span>
                           )}
