@@ -1074,10 +1074,12 @@ function EventModal({ event, history, factories, allEquipment, workerNames, user
                     onChange={(e) => setStatus(e.target.value)}
                     className={`${inputCls} font-semibold ${
                       status === "Resolved" ? "text-primary border-primary/40 bg-primary/5" :
-                      status === "Failed" ? "text-error border-error/40 bg-error/5" : ""
+                      status === "Failed" ? "text-error border-error/40 bg-error/5" :
+                      status === "InProgress" ? "text-amber-600 border-amber-400/50 bg-amber-50" : ""
                     }`}
                   >
                     <option value="Open">{t("statusOpenOption")}</option>
+                    <option value="InProgress">{t("statusInProgressOption")}</option>
                     <option value="Resolved">{t("statusResolvedOption")}</option>
                     <option value="Failed">{t("statusFailedOption")}</option>
                   </select>
@@ -1838,10 +1840,13 @@ export default function EquipmentHistoryPage() {
           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap ${
             status === "Resolved" ? "bg-primary/10 text-primary" :
             status === "Failed" ? "bg-error/10 text-error" :
+            status === "InProgress" ? "bg-amber-100 text-amber-700" :
             "bg-surface-container-high text-on-surface-variant"
           }`}>
-            {status === "Resolved" ? "✅" : status === "Failed" ? "❌" : "🔴"}{" "}
-            {status === "Resolved" ? t("statusResolved") : status === "Failed" ? t("statusFailed") : t("statusOpen")}
+            {status === "InProgress" ? (
+              <span className="inline-block w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
+            ) : (status === "Resolved" ? "✅" : status === "Failed" ? "❌" : "🔴")}{" "}
+            {status === "Resolved" ? t("statusResolved") : status === "Failed" ? t("statusFailed") : status === "InProgress" ? t("statusInProgress") : t("statusOpen")}
           </span>
         );
       },
@@ -1977,6 +1982,7 @@ export default function EquipmentHistoryPage() {
               <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className={inputCls}>
                 <option value="">{t("allStatuses")}</option>
                 <option value="Open">{t("statusOpen")}</option>
+                <option value="InProgress">{t("statusInProgress")}</option>
                 <option value="Resolved">{t("statusResolved")}</option>
                 <option value="Failed">{t("statusFailed")}</option>
               </select>
