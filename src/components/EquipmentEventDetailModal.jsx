@@ -73,10 +73,14 @@ export default function EquipmentEventDetailModal({ event, onClose, onEdit }) {
               <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] text-xs font-semibold ${
                 event.status === "Resolved" ? "bg-primary/10 text-primary" :
                 event.status === "Failed" ? "bg-error/10 text-error" :
+              event.status === "InProgress" ? "bg-amber-100 text-amber-700" :
+                event.status === "InProgress" ? "bg-amber-100 text-amber-700" :
                 "bg-[var(--surface-raised)] text-[var(--text-muted)] border border-[var(--border)]"
               }`}>
-                {event.status === "Resolved" ? "✅" : event.status === "Failed" ? "❌" : "🔴"}{" "}
-                {event.status === "Resolved" ? t("statusResolved") : event.status === "Failed" ? t("statusFailed") : t("statusOpen")}
+                {event.status === "InProgress" ? (
+                  <span className="inline-block w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
+                ) : (event.status === "Resolved" ? "✅" : event.status === "Failed" ? "❌" : "🔴")}{" "}
+                {event.status === "Resolved" ? t("statusResolved") : event.status === "Failed" ? t("statusFailed") : event.status === "InProgress" ? t("statusInProgress") : t("statusOpen")}
               </span>
             </div>
             <div>

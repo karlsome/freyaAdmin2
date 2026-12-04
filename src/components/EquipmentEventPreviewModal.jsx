@@ -42,10 +42,11 @@ export default function EquipmentEventPreviewModal({ event, onClose, onEdit, onE
             <span className={`inline-flex items-center justify-center w-8 h-8 rounded-[6px] ${
               event.status === "Resolved" ? "bg-primary/10 text-primary" :
               event.status === "Failed" ? "bg-error/10 text-error" :
+              event.status === "InProgress" ? "bg-amber-100 text-amber-700" :
               "bg-[var(--surface-subtle)] text-[var(--text-muted)]"
             }`}>
               <span className="material-symbols-outlined" style={{ fontSize: 18 }}>
-                {event.status === "Resolved" ? "check_circle" : event.status === "Failed" ? "error" : "info"}
+                {event.status === "Resolved" ? "check_circle" : event.status === "Failed" ? "error" : event.status === "InProgress" ? "pending" : "info"}
               </span>
             </span>
             <div>
@@ -84,10 +85,14 @@ export default function EquipmentEventPreviewModal({ event, onClose, onEdit, onE
               <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-sm font-bold ${
                 event.status === "Resolved" ? "bg-primary/10 text-primary" :
                 event.status === "Failed" ? "bg-error/10 text-error" :
+              event.status === "InProgress" ? "bg-amber-100 text-amber-700" :
+                event.status === "InProgress" ? "bg-amber-100 text-amber-700" :
                 "bg-surface-container-high text-on-surface-variant"
               }`}>
-                {event.status === "Resolved" ? "✅" : event.status === "Failed" ? "❌" : "🔴"}{" "}
-                {event.status === "Resolved" ? t("statusResolved") : event.status === "Failed" ? t("statusFailed") : t("statusOpen")}
+                {event.status === "InProgress" ? (
+                  <span className="inline-block w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
+                ) : (event.status === "Resolved" ? "✅" : event.status === "Failed" ? "❌" : "🔴")}{" "}
+                {event.status === "Resolved" ? t("statusResolved") : event.status === "Failed" ? t("statusFailed") : event.status === "InProgress" ? t("statusInProgress") : t("statusOpen")}
               </span>
             </div>
             <div>
