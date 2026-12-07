@@ -1828,8 +1828,8 @@ export async function fetchDefectCatalog() {
 }
 
 // action: "create" | "update" | "delete" | "restore"
-export async function saveDefectCatalogItem({ action, id, jp, en, username }) {
-  return _postJson("defectCatalog", { action, id, jp, en, username });
+export async function saveDefectCatalogItem({ action, id, jp, en, pt, username }) {
+  return _postJson("defectCatalog", { action, id, jp, en, pt, username });
 }
 
 // Base lists: [{ process, items: [id], updatedAt, updatedBy }]

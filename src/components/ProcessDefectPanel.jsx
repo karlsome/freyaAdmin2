@@ -113,6 +113,7 @@ function BaseListCard({ processKey, catalogById, catalog, baseIds, baseMeta, can
             <th className="w-16 px-5 py-2.5">#</th>
             <th className="px-5 py-2.5">{isJa ? "日本語" : "Japanese"}</th>
             <th className="px-5 py-2.5">{isJa ? "英語" : "English"}</th>
+            <th className="px-5 py-2.5">{isJa ? "ポルトガル語" : "Portuguese"}</th>
             {editMode && <th className="w-14 px-3 py-2.5" />}
           </tr>
         </thead>
@@ -160,6 +161,7 @@ function BaseListCard({ processKey, catalogById, catalog, baseIds, baseMeta, can
                 </td>
                 <td className="px-5 py-2.5 font-medium text-[var(--text-primary)]">{item?.jp || id}</td>
                 <td className="px-5 py-2.5 text-[var(--text-secondary)]">{item?.en || ""}</td>
+                <td className="px-5 py-2.5 text-[var(--text-secondary)]">{item?.pt || ""}</td>
                 {editMode && (
                   <td className="px-3 py-2.5 text-right">
                     {!isOther && (

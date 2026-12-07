@@ -21,18 +21,20 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
   const [showDeleted, setShowDeleted] = useState(false);
   const [newJp, setNewJp] = useState("");
   const [newEn, setNewEn] = useState("");
+  const [newPt, setNewPt] = useState("");
   const [translatingNew, setTranslatingNew] = useState(false);
   const [editingId, setEditingId] = useState("");
   const [editJp, setEditJp] = useState("");
   const [editEn, setEditEn] = useState("");
+  const [editPt, setEditPt] = useState("");
   const [busyId, setBusyId] = useState("");
   const [view, setView] = useState("all"); // "all" = every defect once (default), "process" = grouped by process
   const [sort, setSort] = useState({ key: "order", dir: 1 });
   const [collapsed, setCollapsed] = useState({});
 
   const editingItem = catalog.find((item) => item.id === editingId);
-  const dirty = !!(newJp.trim() || newEn.trim())
-    || (!!editingItem && (editJp.trim() !== editingItem.jp || editEn.trim() !== (editingItem.en || "")));
+  const dirty = !!(newJp.trim() || newEn.trim() || newPt.trim())
+    || (!!editingItem && (editJp.trim() !== editingItem.jp || editEn.trim() !== (editingItem.en || "") || editPt.trim() !== (editingItem.pt || "")));
 
   useEffect(() => {
     if (typeof onDirtyChange === "function") onDirtyChange(dirty);
@@ -41,7 +43,7 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
   const query = search.trim().toLowerCase();
   const catalogById = new Map(catalog.map((item) => [item.id, item]));
   const matches = (item) => (showDeleted || !item.deleted)
-    && (!query || item.jp.toLowerCase().includes(query) || (item.en || "").toLowerCase().includes(query));
+    && (!query || item.jp.toLowerCase().includes(query) || (item.en || "").toLowerCase().includes(query) || (item.pt || "").toLowerCase().includes(query));
 
   // Sort inside a group; その他 always stays last. "order" = process list order (or master order in 全件).
   function sortItems(items, orderOf) {
@@ -52,6 +54,7 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
       let diff = 0;
       if (key === "jp") diff = a.jp.localeCompare(b.jp, "ja");
       else if (key === "en") diff = (a.en || "").localeCompare(b.en || "", "en");
+      else if (key === "pt") diff = (a.pt || "").localeCompare(b.pt || "", "pt");
       else if (key === "used") diff = (usage.get(a.id) || []).length - (usage.get(b.id) || []).length;
       else diff = orderOf(a) - orderOf(b);
       return diff * dir || a.jp.localeCompare(b.jp, "ja");
@@ -130,10 +133,11 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
   async function handleCreate(event) {
     event.preventDefault();
     if (!newJp.trim()) return;
-    const ok = await run("__new__", { action: "create", jp: newJp, en: newEn }, isJa ? `「${newJp.trim()}」を追加しました。` : `Added ${newJp.trim()}.`);
+    const ok = await run("__new__", { action: "create", jp: newJp, en: newEn, pt: newPt }, isJa ? `「${newJp.trim()}」を追加しました。` : `Added ${newJp.trim()}.`);
     if (ok) {
       setNewJp("");
       setNewEn("");
+      setNewPt("");
     }
   }
 
@@ -141,10 +145,11 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
     setEditingId(item.id);
     setEditJp(item.jp);
     setEditEn(item.en || "");
+    setEditPt(item.pt || "");
   }
 
   async function saveEdit() {
-    const ok = await run(editingId, { action: "update", id: editingId, jp: editJp, en: editEn }, isJa ? "保存しました。" : "Saved.");
+    const ok = await run(editingId, { action: "update", id: editingId, jp: editJp, en: editEn, pt: editPt }, isJa ? "保存しました。" : "Saved.");
     if (ok) setEditingId("");
   }
 
@@ -187,6 +192,13 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
             <input type="text" value={editEn} onChange={(event) => setEditEn(event.target.value)} className={inputClass} />
           ) : (
             item.en
+          )}
+        </td>
+        <td className="px-5 py-2.5 text-[var(--text-secondary)]">
+          {editing ? (
+            <input type="text" value={editPt} onChange={(event) => setEditPt(event.target.value)} className={inputClass} placeholder={isJa ? "ポルトガル語" : "Portuguese"} />
+          ) : (
+            item.pt || <span className="text-[var(--text-muted)]">—</span>
           )}
         </td>
         <td className="px-5 py-2.5">
@@ -298,7 +310,7 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
       </div>
 
       {canEdit && (
-        <form onSubmit={handleCreate} className="grid gap-3 border-b border-[var(--border)] px-5 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center">
+        <form onSubmit={handleCreate} className="grid gap-3 border-b border-[var(--border)] px-5 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center">
           <input
             type="text"
             value={newJp}
@@ -319,6 +331,13 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
               <span className="material-symbols-outlined absolute right-2.5 top-1/2 -translate-y-1/2 animate-spin text-[var(--freya-blue)]" style={{ fontSize: 16 }}>progress_activity</span>
             )}
           </div>
+          <input
+            type="text"
+            value={newPt}
+            onChange={(event) => setNewPt(event.target.value)}
+            placeholder={isJa ? "ポルトガル語" : "Portuguese"}
+            className={inputClass}
+          />
           <button type="submit" disabled={!newJp.trim() || busyId === "__new__"} className={`${buttonBase} bg-[var(--freya-blue)] text-white hover:opacity-90`}>
             <span className="material-symbols-outlined" style={{ fontSize: 16 }}>add</span>
             {isJa ? "マスタに追加" : "Add to master"}
@@ -334,6 +353,7 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
                 { key: "order", label: "#", className: "w-16" },
                 { key: "jp", label: isJa ? "日本語" : "Japanese" },
                 { key: "en", label: isJa ? "英語" : "English" },
+                { key: "pt", label: isJa ? "ポルトガル語" : "Portuguese" },
                 { key: "used", label: isJa ? "使用工程" : "Used in" },
               ].map((col) => (
                 <th key={col.key} className={`px-5 py-2.5 ${col.className || ""}`}>
@@ -356,7 +376,7 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
           {rowCount === 0 && (
             <tbody>
               <tr>
-                <td colSpan={canEdit ? 5 : 4} className="px-5 py-8 text-center text-[var(--text-muted)]">
+                <td colSpan={canEdit ? 6 : 5} className="px-5 py-8 text-center text-[var(--text-muted)]">
                   {isJa ? "該当する不良がありません" : "No defects found"}
                 </td>
               </tr>
@@ -368,7 +388,7 @@ export default function DefectCatalogPanel({ catalog = [], usage = new Map(), ba
               <tbody key={group.key} className="divide-y divide-[var(--border)] border-b border-[var(--border)]">
                 {group.key !== "all" && (
                   <tr className="bg-[var(--surface-subtle)]">
-                    <td colSpan={canEdit ? 5 : 4} className="px-5 py-2">
+                    <td colSpan={canEdit ? 6 : 5} className="px-5 py-2">
                       <button
                         type="button"
                         onClick={() => setCollapsed((current) => ({ ...current, [group.key]: !current[group.key] }))}
