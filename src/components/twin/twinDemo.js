@@ -5,10 +5,10 @@
 const DEMO_STATUS = {
   OZNC01: "running", OZNC02: "running", OZNC05: "running", OZNC07: "running",
   OZNC11: "running", OZNC12: "running", OZNC13: "running", OZNC14: "running",
-  OZNC15: "running", OZNC16: "idle", OZNC17: "stopCall", OZNC18: "break",
-  OZNC03: "off", OZMANAS: "running",
+  OZNC15: "running", OZNC16: "off", OZNC17: "stopCall", OZNC18: "break",
+  OZMANAS: "running",
 };
-const DEMO_PAIRS = { OZNC04: "OZNC06", OZNC08: "OZNC10", OZNC09: "OZNC07" };
+const DEMO_PAIRS = { OZNC06: "OZNC08", OZNC10: "OZNC04", OZNC09: "OZNC03" };
 
 const SCNA_DEMO_STATUS = {
   "AOL-1": "running",

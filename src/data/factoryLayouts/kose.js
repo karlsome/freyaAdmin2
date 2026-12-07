@@ -21,8 +21,8 @@ export const KOSE_LAYOUT = {
   factory: "小瀬",
   floor: { width: 1010 / SCALE, depth: 575 / SCALE },
   ncMachines: [
-    ...column(COL_A, LEFT_ROWS, ["OZNC01", "OZNC03", "OZNC05", "OZNC07", "OZNC09", "OZNC18"]),
-    ...column(COL_B, LEFT_ROWS, ["OZNC02", "OZNC04", "OZNC06", "OZNC08", "OZNC10", "OZNC17"]),
+    ...column(COL_A, LEFT_ROWS, ["OZNC01", "OZNC18", "OZNC05", "OZNC07", "OZNC09", "OZNC03"]),
+    ...column(COL_B, LEFT_ROWS, ["OZNC02", "OZNC17", "OZNC06", "OZNC08", "OZNC10", "OZNC04"]),
     ...column(COL_C, RIGHT_ROWS, ["OZNC11", "OZNC13", "OZNC15", "OZNC16"]),
     ...column(COL_D, RIGHT_ROWS, ["OZNC12", "OZNC14"]),
   ],
@@ -42,10 +42,12 @@ export const KOSE_LAYOUT = {
   },
   // Fixed pairs (also derived from setsubiDB by the backend)
   pairs: [
-    ["OZNC03", "OZNC05"],
-    ["OZNC04", "OZNC06"],
-    ["OZNC07", "OZNC09"],
-    ["OZNC08", "OZNC10"],
+    ["OZNC01", "OZNC18"],
+    ["OZNC05", "OZNC07"],
+    ["OZNC09", "OZNC03"],
+    ["OZNC02", "OZNC17"],
+    ["OZNC06", "OZNC08"],
+    ["OZNC10", "OZNC04"],
   ],
   sensors: [
     {
