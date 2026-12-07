@@ -416,7 +416,11 @@ export default function PlannerPage() {
       const nextColorMap = buildProductColorMap(nextProducts, nextGoals);
       const currentPlan = Array.isArray(nextPlans) && nextPlans.length ? nextPlans[0] : null;
 
-      setEquipment(nextEquipment);
+      // Keep a row for any old machine name the saved plan still uses, so its products don't vanish.
+      const planEquipment = (currentPlan?.products || [])
+        .map((item) => String(item?.equipment || "").trim())
+        .filter(Boolean);
+      setEquipment([...new Set([...nextEquipment, ...planEquipment])].sort((l, r) => String(l).localeCompare(String(r), "ja")));
       setProducts(nextProducts);
       setGoals(nextGoals);
       setScheduledProducts(normalizePlanProducts(currentPlan?.products || [], nextProducts, nextColorMap));

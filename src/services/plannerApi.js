@@ -94,20 +94,21 @@ export async function fetchPlannerFactories() {
   return fetchMasterFactories();
 }
 
+// Planner rows follow the equipment list in setsubiDB (single machines and "A,B" pairs), not past pressDB records.
 export async function fetchPlannerEquipment(factory) {
   if (!factory) return [];
 
   const rows = await query(
-    "submittedDB",
-    "pressDB",
-    { 工場: factory },
-    { projection: { 設備: 1 }, limit: 10000 },
+    "Sasaki_Coating_MasterDB",
+    "setsubiDB",
+    { 工場: factory, _archived: { $ne: true } },
+    { projection: { name: 1 }, limit: 10000 },
   );
 
   const equipment = [...new Set(
     (Array.isArray(rows) ? rows : [])
-      .map((row) => row?.設備)
-      .filter((value) => value && String(value).trim())
+      .map((row) => String(row?.name || "").trim())
+      .filter(Boolean)
   )];
 
   return equipment.sort((left, right) => String(left).localeCompare(String(right), "ja"));
