@@ -802,10 +802,11 @@ export function collectApprovalImageEntries(record = {}, tabKey) {
   pushEntries("Initial Check", normalizeImageList(record?.["初物チェック画像"]), "初物チェック画像");
   pushEntries("Final Check", normalizeImageList(record?.["終物チェック画像"]), "終物チェック画像");
   pushEntries("Material Label", collectMaterialLabelImages(record), "材料ラベル画像");
+  pushEntries("Defect Photo", [...normalizeImageList(record?.["不良写真画像"]), ...normalizeImageList(record?.defectImages)], "不良写真画像");
   pushEntries("Maintenance", collectMaintenancePhotos(record), "Maintenance_Data");
 
   Object.entries(record).forEach(([key, value]) => {
-    if (["初物チェック画像", "終物チェック画像", "材料ラベル画像", "Maintenance_Data"].includes(key)) {
+    if (["初物チェック画像", "終物チェック画像", "材料ラベル画像", "不良写真画像", "defectImages", "Maintenance_Data"].includes(key)) {
       return;
     }
 

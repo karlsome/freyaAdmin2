@@ -1423,8 +1423,10 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
             { label: isJa ? "終物チェック画像" : "Final Check Image", url: record["終物チェック画像"] },
           ].filter((i) => i.url);
           const labelImages = getMaterialLabelImages(record);
-          // New kensa records: QC defect photos (array of URLs)
-          const defectPhotos = Array.isArray(record.defectImages) ? record.defectImages.filter(Boolean) : [];
+          // Kensa defect photos: OZE kensa tablet 不良写真画像 (array; a single URL string is accepted too) and the older
+          // defectImages array. Old OZE kensa records kept one 初物チェック画像 instead: shown above as Initial Check.
+          const asList = (v) => (Array.isArray(v) ? v : typeof v === "string" && v.trim() ? [v.trim()] : []).filter((u) => typeof u === "string" && u);
+          const defectPhotos = [...new Set([...asList(record["不良写真画像"]), ...asList(record.defectImages)])];
           const totalCount = checkImages.length + labelImages.length + defectPhotos.length;
           if (totalCount === 0) return null;
 
