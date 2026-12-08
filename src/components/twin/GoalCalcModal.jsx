@@ -268,9 +268,15 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
             </p>
             <div className="flex flex-wrap gap-1.5">
               {leftRows.map((r) => (
-                <span key={r.id} className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] text-[var(--text-muted)]">
-                  {r.label}{r.sebanggo ? ` · ${r.sebanggo}` : ""} · <span className="font-mono">{formatNumber(r.pieces || 0)}</span>
-                </span>
+                <button
+                  type="button"
+                  key={r.id}
+                  onClick={() => setMadeRow(r)}
+                  title={isJa ? "提出済み・生産中の内訳を表示" : "Show submitted and in-progress"}
+                  className="cursor-pointer rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  {r.label}{r.sebanggo ? ` · ${r.sebanggo}` : ""} · <span className="font-mono underline decoration-dotted underline-offset-2">{formatNumber(r.pieces || 0)}</span>
+                </button>
               ))}
             </div>
           </div>
