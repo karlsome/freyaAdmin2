@@ -43,7 +43,7 @@ export function announceDailyReportCount(date, ids) {
 export const liveAlertId = (a) => `live:${a.factory}|${a.machine}|${a.sessionID}|${a.ackCount || 0}`;
 
 /**
- * Returns { count, newTick, liveAlerts }:
+ * Returns { count, newTick, liveAlerts, liveRule }:
  *   count = unchecked findings today + live NG alerts (running, not submitted, not acknowledged);
  *   newTick goes up each time a finding or live alert appears that this tab had not seen before
  *   (not on first load, not when a card is un-checked).
@@ -51,6 +51,7 @@ export const liveAlertId = (a) => `live:${a.factory}|${a.machine}|${a.sessionID}
 export function useDailyReportCount() {
   const [reportCount, setCount] = useState(null);
   const [liveAlerts, setLiveAlerts] = useState([]);
+  const [liveRule, setLiveRule] = useState(null);
   const [newTick, setNewTick] = useState(0);
 
   useEffect(() => {
@@ -99,6 +100,7 @@ export function useDailyReportCount() {
             if (fresh.length) setNewTick((n) => n + 1);
           }
           setLiveAlerts(alerts);
+          if (d.rule) setLiveRule(d.rule);
         })
         .catch(() => {});
     };
@@ -131,5 +133,5 @@ export function useDailyReportCount() {
   }, []);
 
   const count = reportCount == null && !liveAlerts.length ? null : (reportCount || 0) + liveAlerts.length;
-  return { count, newTick, liveAlerts };
+  return { count, newTick, liveAlerts, liveRule };
 }

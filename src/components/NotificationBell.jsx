@@ -8,6 +8,7 @@ import "./dailyReport/dailyReport.css";
 import useEscapeClose from "../hooks/useEscapeClose";
 import { setAttention, useAttention } from "../utils/attention";
 import { playNotifySound } from "../utils/notifySound";
+import LiveAlertModal from "./LiveAlertModal";
 
 const PAGE_SIZE = 15;
 
@@ -20,7 +21,7 @@ export default function NotificationBell() {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
   const isJa = language === "ja";
-  const { count, newTick, liveAlerts } = useDailyReportCount();
+  const { count, newTick, liveAlerts, liveRule } = useDailyReportCount();
   // Shake the bell when a new finding arrives (newTick only rises for findings not seen before).
   const [shake, setShake] = useState(0);
   const lastTick = useRef(0);
@@ -91,6 +92,7 @@ export default function NotificationBell() {
 
   return (
     <div className="relative" ref={ref}>
+      <LiveAlertModal alerts={liveAlerts} rule={liveRule} isJa={isJa} onOpenReport={() => goTo(`/factory/reports?date=${todayLocal()}&live=1`)} />
       <button
         className={`relative p-2 rounded-xl transition-all ${open ? "text-primary bg-primary/10" : "text-outline hover:text-primary hover:bg-primary/10"}`}
         type="button"
