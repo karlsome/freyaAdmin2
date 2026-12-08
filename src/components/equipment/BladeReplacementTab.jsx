@@ -507,7 +507,7 @@ export default function BladeReplacementTab() {
                                   )}
                                   <span>
                                     <span className="block font-semibold text-[var(--text-primary)]">{b.bladeName || "—"}</span>
-                                    <span className="block text-[10px] text-[var(--text-muted)]">{b.head}</span>
+                                    <span className="block text-[10px] text-[var(--text-muted)]">{b.head === "SP3" ? L("SP3 · Punch blade", "SP3 · パンチ刃") : b.head}</span>
                                   </span>
                                 </div>
                               ))}
