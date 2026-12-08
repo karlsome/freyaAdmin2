@@ -2,8 +2,9 @@ import ModalShell from "../ModalShell";
 import { formatNumber } from "./twinTheme";
 
 /**
- * "Goal today" explained: pieces on the planned machines ÷ today's goal.
- * summary: DashboardPage summary (goal, goalPieces, goalPct, goalPlanned)
+ * "Goal today" explained, laid out like Factory Status › Production status:
+ * three tiles (goal / made / %), then one row per machine with what the plan put on it and what it made.
+ * summary: DashboardPage summary (goal, goalPieces, goalPct)
  * units:   machines / running pairs with their live pieces
  * data:    digital-twin payload (plannedMachines, goalItems, productionDate)
  */
@@ -11,22 +12,64 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
   if (!open) return null;
   const planned = new Set((data?.plannedMachines || []).map((x) => String(x).toUpperCase()));
   const hasPlan = planned.size > 0;
-  const rows = units
-    .map((u) => ({
-      ...u,
-      counted: !hasPlan || u.ids.some((id) => planned.has(String(id).toUpperCase())),
-    }))
-    .sort((a, b) => Number(b.counted) - Number(a.counted) || (b.pieces || 0) - (a.pieces || 0));
-  const counted = rows.filter((r) => r.counted);
-  const left = rows.filter((r) => !r.counted);
-  const leftPieces = left.reduce((s, r) => s + (r.pieces || 0), 0);
   const goalItems = data?.goalItems || [];
-  const goalSum = goalItems.reduce((s, g) => s + (g.target || 0), 0);
-  const short = (id) => String(id).replace(/^OZ/i, "");
 
-  const th = "px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
-  const td = "px-3 py-1.5 text-[13px] text-[var(--text-primary)]";
-  const num = "px-3 py-1.5 text-[13px] text-right tabular-nums";
+  // What the plan put on each machine / pair (from each goal's planned machines)
+  const rows = units
+    .map((u) => {
+      const ids = u.ids.map((id) => String(id).toUpperCase());
+      const items = goalItems.flatMap((g) =>
+        (g.machines || [])
+          .filter((m) => String(m.equipment).split(",").map((x) => x.trim().toUpperCase()).some((id) => ids.includes(id)))
+          .map((m) => ({ serial: g.背番号, quantity: m.quantity }))
+      );
+      const plannedTotal = items.reduce((s, x) => s + (x.quantity || 0), 0);
+      return {
+        ...u,
+        items,
+        plannedTotal,
+        counted: !hasPlan || ids.some((id) => planned.has(id)),
+      };
+    })
+    .sort((a, b) => Number(b.counted) - Number(a.counted) || (b.pieces || 0) - (a.pieces || 0));
+  const countedRows = rows.filter((r) => r.counted);
+  const leftRows = rows.filter((r) => !r.counted);
+  const plannedSum = countedRows.reduce((s, r) => s + r.plannedTotal, 0);
+  // Goals not put on any machine yet: in the goal, but no machine row shows them
+  const unscheduled = goalItems
+    .map((g) => ({ serial: g.背番号, quantity: Math.max(0, (g.target || 0) - (g.machines || []).reduce((s, m) => s + (m.quantity || 0), 0)) }))
+    .filter((g) => g.quantity > 0);
+
+  const pct = summary.goalPct;
+  const reached = pct != null && pct >= 100;
+  const tile = "rounded-[8px] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2";
+  const tileLabel = "text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
+  const tileValue = "mt-0.5 font-mono freya-tabular text-lg font-bold text-[var(--text-primary)]";
+  const th = "px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] whitespace-nowrap";
+  const td = "border-t border-[var(--border)] px-3 py-2.5";
+
+  const planChips = (r) =>
+    r.items.length ? (
+      <div className="flex flex-wrap gap-1">
+        {r.items.map((item, i) => (
+          <span
+            key={`${item.serial}-${i}`}
+            className="rounded-[4px] border border-[var(--freya-blue)]/25 bg-[var(--freya-blue)]/5 px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)]"
+          >
+            {item.serial} <span className="font-semibold text-[var(--freya-blue)]">{formatNumber(item.quantity)}</span>
+          </span>
+        ))}
+        {r.items.length > 1 ? (
+          <span className="rounded-[4px] border border-[var(--freya-blue)] bg-[var(--freya-blue)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
+            {isJa ? "合計" : "Total"} {formatNumber(r.plannedTotal)}
+          </span>
+        ) : null}
+      </div>
+    ) : (
+      <span className="text-[var(--text-muted)]">—</span>
+    );
+
+  const rowPct = (r) => (r.plannedTotal > 0 ? Math.round(((r.pieces || 0) / r.plannedTotal) * 100) : null);
 
   return (
     <ModalShell
@@ -34,116 +77,97 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
       onClose={onClose}
       maxWidth="max-w-3xl"
       eyebrow={isJa ? "本日の目標達成率" : "Goal today"}
-      title={isJa ? "この数字の計算方法" : "How this number is calculated"}
-      subtitle={data?.productionDate ? `${data.productionDate}` : undefined}
+      title={isJa ? "目標に対する進捗" : "Progress toward today's goal"}
+      subtitle={data?.productionDate || undefined}
     >
-      <div className="max-h-[75vh] overflow-y-auto px-6 py-5 space-y-6">
-        {/* Formula */}
-        <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[var(--text-primary)]">
-            <span className="text-[13px] text-[var(--text-muted)]">{isJa ? "計画の設備の生産数" : "Pieces on planned machines"}</span>
-            <b className="text-xl tabular-nums">{formatNumber(summary.goalPieces)}</b>
-            <span className="text-[var(--text-muted)]">÷</span>
-            <span className="text-[13px] text-[var(--text-muted)]">{isJa ? "本日の目標" : "Today's goal"}</span>
-            <b className="text-xl tabular-nums">{formatNumber(summary.goal)}</b>
-            <span className="text-[var(--text-muted)]">=</span>
-            <b className="text-2xl tabular-nums text-[#a855f7]">{summary.goalPct == null ? "—" : `${summary.goalPct}%`}</b>
+      <div className="max-h-[75vh] overflow-y-auto px-6 py-5 space-y-4">
+        <div className="grid grid-cols-3 gap-2">
+          <div className={`${tile} border-[var(--freya-blue)]/30 bg-[var(--freya-blue)]/5`}>
+            <div className={`${tileLabel} text-[var(--freya-blue)]`}>{isJa ? "本日の目標" : "Today's goal"}</div>
+            <div className={`${tileValue} text-[var(--freya-blue)]`}>{formatNumber(summary.goal)}</div>
+            <div className="text-[11px] text-[var(--text-muted)]">{isJa ? "生産目標の合計" : "Sum of production goals"}</div>
           </div>
-          <p className="mt-2 text-[12px] text-[var(--text-muted)]">
-            {hasPlan
-              ? isJa
-                ? "生産数は本日の生産計画に入っている設備のみを数えます（ペア設備はどちらかが計画に入っていれば数えます）。生産数はサイクルカウンターからのライブの見込み値です。"
-                : "Only machines in today's production plan are counted (a running pair counts when either machine is in the plan). Pieces are live estimates from the cycle counters."
-              : isJa
-                ? "本日の生産計画に設備が入っていないため、すべての設備を数えています。"
-                : "Today's production plan has no machines, so every machine is counted."}
-          </p>
+          <div className={tile}>
+            <div className={tileLabel}>{isJa ? "実績" : "Made"}</div>
+            <div className={tileValue}>{formatNumber(summary.goalPieces)}</div>
+            <div className="text-[11px] text-[var(--text-muted)]">{hasPlan ? (isJa ? "計画の設備のみ" : "Planned machines only") : (isJa ? "全設備" : "All machines")}</div>
+          </div>
+          <div className={tile}>
+            <div className={tileLabel}>{isJa ? "達成率" : "Progress"}</div>
+            <div className={`${tileValue} ${reached ? "text-emerald-600 dark:text-emerald-400" : "text-[#a855f7]"}`}>{pct == null ? "—" : `${pct}%`}</div>
+            <div className="text-[11px] text-[var(--text-muted)]">{isJa ? "実績 ÷ 目標" : "Made ÷ goal"}</div>
+          </div>
         </div>
 
-        {/* Pieces */}
-        <section>
-          <h4 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">
-            {isJa ? "① 生産数（設備ごと）" : "1. Pieces by machine"}
-          </h4>
-          <div className="overflow-hidden rounded-[10px] border border-[var(--border)]">
-            <table className="w-full">
-              <thead className="bg-[var(--surface)]">
-                <tr>
-                  <th className={th}>{isJa ? "設備" : "Machine"}</th>
-                  <th className={th}>{isJa ? "背番号" : "Part"}</th>
-                  <th className={`${th} text-right`}>{isJa ? "生産数" : "Pieces"}</th>
-                  <th className={th}>{isJa ? "計算に" : "In the %"}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id} className={`border-t border-[var(--border)] ${r.counted ? "" : "opacity-50"}`}>
-                    <td className={td}>{r.label}</td>
-                    <td className={td}>{r.sebanggo || "—"}</td>
-                    <td className={num}>{formatNumber(r.pieces || 0)}</td>
-                    <td className={td}>
-                      {r.counted
-                        ? isJa ? "含む" : "counted"
-                        : isJa ? "計画外のため除外" : "not in plan, left out"}
+        <div className="overflow-x-auto rounded-[8px] border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+          <table className="min-w-full text-xs">
+            <thead className="bg-[var(--surface-subtle)]">
+              <tr>
+                <th className={th}>{isJa ? "設備" : "Equipment"}</th>
+                <th className={th}>{isJa ? "計画数量" : "Planned qty"}</th>
+                <th className={`${th} text-right`}>{isJa ? "実績" : "Made"}</th>
+                <th className={th}>{isJa ? "進捗" : "Progress"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {countedRows.map((r) => {
+                const p = rowPct(r);
+                return (
+                  <tr key={r.id} className="hover:bg-[var(--surface-hover)]">
+                    <td className={`${td} font-semibold text-[var(--text-primary)] whitespace-nowrap`}>
+                      {r.label}
+                      {r.sebanggo ? <div className="text-[11px] font-normal text-[var(--text-muted)]">{isJa ? "生産中" : "Running"} {r.sebanggo}</div> : null}
+                    </td>
+                    <td className={td}>{planChips(r)}</td>
+                    <td className={`${td} text-right font-mono font-bold text-[var(--freya-blue)] freya-tabular`}>{formatNumber(r.pieces || 0)}</td>
+                    <td className={`${td} w-[140px]`}>
+                      {p == null ? (
+                        <span className="text-[var(--text-muted)]">—</span>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 flex-1 rounded-full bg-[var(--surface-subtle)]">
+                            <div className={`h-full rounded-full ${p >= 100 ? "bg-emerald-500" : "bg-[var(--freya-blue)]"}`} style={{ width: `${Math.min(100, p)}%` }} />
+                          </div>
+                          <span className="w-10 text-right font-mono freya-tabular text-[11px] text-[var(--text-secondary)]">{p}%</span>
+                        </div>
+                      )}
                     </td>
                   </tr>
-                ))}
-              </tbody>
-              <tfoot className="bg-[var(--surface)]">
-                <tr className="border-t border-[var(--border)] font-semibold">
-                  <td className={td} colSpan={2}>{isJa ? `合計（${counted.length}台／ペア）` : `Total (${counted.length} machines / pairs)`}</td>
-                  <td className={num}>{formatNumber(summary.goalPieces)}</td>
-                  <td className={`${td} font-normal text-[var(--text-muted)]`}>
-                    {left.length ? (isJa ? `除外 ${formatNumber(leftPieces)}個` : `${formatNumber(leftPieces)} left out`) : ""}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </section>
+                );
+              })}
+            </tbody>
+            <tfoot className="bg-[var(--surface-subtle)]">
+              <tr>
+                <td className="px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">{isJa ? "合計" : "Total"}</td>
+                <td className="px-3 py-2 font-mono font-semibold text-[var(--freya-blue)]">{formatNumber(plannedSum)}</td>
+                <td className="px-3 py-2 text-right font-mono font-bold text-[var(--freya-blue)] freya-tabular">{formatNumber(summary.goalPieces)}</td>
+                <td />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
 
-        {/* Goal */}
-        <section>
-          <h4 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">
-            {isJa ? "② 本日の目標（生産目標の合計）" : "2. Today's goal (sum of production goals)"}
-          </h4>
-          {goalItems.length === 0 ? (
-            <p className="text-[13px] text-[var(--text-muted)]">{isJa ? "本日の生産目標はありません" : "No production goals today"}</p>
-          ) : (
-            <div className="overflow-hidden rounded-[10px] border border-[var(--border)]">
-              <table className="w-full">
-                <thead className="bg-[var(--surface)]">
-                  <tr>
-                    <th className={th}>{isJa ? "背番号" : "Part"}</th>
-                    <th className={th}>{isJa ? "品番" : "Part no."}</th>
-                    <th className={th}>{isJa ? "計画の設備" : "Planned on"}</th>
-                    <th className={`${th} text-right`}>{isJa ? "目標" : "Goal"}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {goalItems.map((g, i) => (
-                    <tr key={`${g.背番号}-${i}`} className="border-t border-[var(--border)]">
-                      <td className={td}>{g.背番号 || "—"}</td>
-                      <td className={`${td} text-[var(--text-muted)]`}>{g.品番 || "—"}</td>
-                      <td className={td}>
-                        {g.machines?.length
-                          ? g.machines.map((m) => m.equipment.split(",").map(short).join(" ⇄ ")).join(" / ")
-                          : <span className="text-[var(--text-muted)]">{isJa ? "未計画" : "not scheduled"}</span>}
-                      </td>
-                      <td className={num}>{formatNumber(g.target)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot className="bg-[var(--surface)]">
-                  <tr className="border-t border-[var(--border)] font-semibold">
-                    <td className={td} colSpan={3}>{isJa ? `合計（${goalItems.length}件）` : `Total (${goalItems.length} goals)`}</td>
-                    <td className={num}>{formatNumber(goalSum)}</td>
-                  </tr>
-                </tfoot>
-              </table>
+        {unscheduled.length > 0 && (
+          <p className="text-[12px] text-[var(--text-secondary)]">
+            {isJa ? "まだ設備に計画されていない目標（目標には含まれます）：" : "Goals not planned on a machine yet (still part of the goal): "}
+            {unscheduled.map((g) => `${g.serial} ${formatNumber(g.quantity)}`).join(isJa ? "、" : ", ")}
+          </p>
+        )}
+
+        {leftRows.length > 0 && (
+          <div>
+            <p className="mb-1.5 text-[12px] font-semibold text-[var(--text-secondary)]">
+              {isJa ? "計画外の設備（達成率に含めません）" : "Machines not in today's plan (not in the %)"}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {leftRows.map((r) => (
+                <span key={r.id} className="rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] text-[var(--text-muted)]">
+                  {r.label}{r.sebanggo ? ` · ${r.sebanggo}` : ""} · <span className="font-mono">{formatNumber(r.pieces || 0)}</span>
+                </span>
+              ))}
             </div>
-          )}
-        </section>
+          </div>
+        )}
       </div>
     </ModalShell>
   );
