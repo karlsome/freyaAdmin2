@@ -458,12 +458,11 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             open={timelineOpen}
             onClose={() => setTimelineOpen(false)}
             machines={floorMachines}
+            units={units}
             running={summary.running}
             total={summary.total}
             factory={factory}
-            date={data?.productionDate}
-            selectedId={selectedId}
-            onSelectMachine={setSelectedId}
+            data={data}
             isJa={isJa}
           />
           <PiecesCalcModal open={piecesCalcOpen} onClose={() => setPiecesCalcOpen(false)} total={summary.pieces} units={units} data={data} isJa={isJa} />

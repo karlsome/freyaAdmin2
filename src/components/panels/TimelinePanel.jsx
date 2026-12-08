@@ -19,7 +19,8 @@ const TIME_MARKS = [
  * Multi-machine timeline Gantt widget for dashboard slots.
  * Displays all machines horizontally across the shift with color-coded operational segments.
  */
-export default function TimelinePanel({ machines = [], selectedMachineId, onSelectMachine, isJa }) {
+/** onSegmentClick(machine, segment): optional; when given, a segment click opens that (the row click still selects the machine). */
+export default function TimelinePanel({ machines = [], selectedMachineId, onSelectMachine, onSegmentClick, isJa }) {
   const [filter, setFilter] = useState("all"); // 'all' | 'running' | 'attention'
   const [activeTooltip, setActiveTooltip] = useState(null);
 
@@ -189,6 +190,7 @@ export default function TimelinePanel({ machines = [], selectedMachineId, onSele
                             background: upcoming ? undefined : theme.color,
                           }}
                           title={tooltipText}
+                          onClick={onSegmentClick && !upcoming ? (e) => { e.stopPropagation(); setActiveTooltip(null); onSegmentClick(m, seg); } : undefined}
                           onMouseEnter={(e) => {
                             const rect = e.currentTarget.getBoundingClientRect();
                             setActiveTooltip({
