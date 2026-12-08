@@ -440,6 +440,10 @@ function EquipmentDetailPanel({ equipment, onClose, onEdit }) {
     { label: isJa ? "長さ" : "Length",           value: equipment.tableLength ? `${equipment.tableLength} mm` : undefined },
     { label: isJa ? "機械タイプ" : "Machine type", value: String(equipment.machineType || "").toUpperCase() === "CNC" ? "CNC" : (isJa ? "プレス" : "Press") },
     { label: isJa ? "ラベルプリンターIP" : "Label printer IP", value: equipment.labelPrinterIP || undefined },
+    ...(String(equipment.machineType || "").toUpperCase() === "CNC"
+      ? [{ label: isJa ? "ゲートキーパーロック" : "Gatekeeper lock",
+           value: equipment.gatekeeperLock === false ? (isJa ? "無効 (ロックしない)" : "Disabled (never lock)") : (isJa ? "有効" : "Enabled") }]
+      : []),
   ];
 
   return (
@@ -741,6 +745,8 @@ export default function SetsubiDBWorkspace({ refreshToken, onFlash }) {
         machineType: draft.machineType === "CNC" ? "CNC" : "",
         // Always sent so it can be cleared; an invalid value is not saved
         labelPrinterIP: isValidIPv4(draft.labelPrinterIP) ? draft.labelPrinterIP.trim() : "",
+        // CNC only: true/false is always written so every CNC record carries it (the listener treats missing as true)
+        ...(draft.machineType === "CNC" ? { gatekeeperLock: draft.gatekeeperLock !== "off" } : {}),
       };
       const username = authUser?.username || "unknown";
       if (editingRecord) {

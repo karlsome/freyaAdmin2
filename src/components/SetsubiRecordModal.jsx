@@ -20,6 +20,7 @@ function buildInitialDraft(record) {
       model: "", size: "", serialNo: "", manufactureDate: "",
       voltage: "", manufacturer: "", contactVia: "",
       noOfHead: "", tableLength: "", machineType: "", labelPrinterIP: "",
+      gatekeeperLock: "on",
     };
   }
   return {
@@ -38,6 +39,8 @@ function buildInitialDraft(record) {
     tableLength: record.tableLength != null ? String(record.tableLength) : "",
     machineType: String(record.machineType || "").toUpperCase() === "CNC" ? "CNC" : "",
     labelPrinterIP: record.labelPrinterIP || "",
+    // Missing = on (the listener's old behaviour); only an explicit false turns it off
+    gatekeeperLock: record.gatekeeperLock === false ? "off" : "on",
   };
 }
 
@@ -279,6 +282,22 @@ export default function SetsubiRecordModal({
               <option value="CNC">CNC</option>
             </select>
           </FormField>
+
+          {/* Read by the CNC miniPC listener (ioT/pclistenerNC250324*.py) from setsubiDB, refreshed every minute.
+              On: an operator cancel mid-cut locks the machine until a leader unlocks it on the tablet.
+              Off: for factories with no leader (e.g. 倉知): the cancel is only logged, nothing is locked. */}
+          {draft.machineType === "CNC" && (
+            <FormField label={isJa ? "ゲートキーパーロック (キャンセル時ロック)" : "Gatekeeper lock (lock on cancel)"} variant="form">
+              <select
+                value={draft.gatekeeperLock}
+                onChange={(e) => set("gatekeeperLock", e.target.value)}
+                className={inputCls}
+              >
+                <option value="on">{isJa ? "有効: キャンセル後はリーダーの解除が必要" : "Enabled: leader must unlock after a cancel"}</option>
+                <option value="off">{isJa ? "無効: リーダーなし、ロックしない" : "Disabled: no leader, never lock"}</option>
+              </select>
+            </FormField>
+          )}
 
           {/* Read by the 小瀬 DCP interactive tablet: Brother label printer of this machine, used when the tablet's
               own ⚙ Settings has none. Printed through the machine's miniPC (ioT/brotherPrinterSend.py). */}
