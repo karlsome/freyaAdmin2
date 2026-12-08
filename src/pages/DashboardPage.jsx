@@ -46,9 +46,9 @@ function useIsDarkMode() {
   return isDark;
 }
 
-function KpiCard({ icon, label, value, unit, color, progress }) {
+function KpiCard({ icon, label, value, unit, color, progress, title }) {
   return (
-    <div className="twin-kpi" style={{ "--kpi-color": color }}>
+    <div className="twin-kpi" style={{ "--kpi-color": color }} title={title}>
       <div className="twin-kpi__icon">
         <span className="material-symbols-outlined">{icon}</span>
       </div>
@@ -172,13 +172,22 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
     // Pieces per UNIT: machines running together share one piece count, so summing every machine counted pairs twice
     units.forEach((u) => { pieces += u.pieces || 0; });
     const goal = data?.goal || 0;
+    // Goal % counts only the machines in today's production plan (a pair counts when either machine is planned);
+    // no plan with machines -> every machine, as before.
+    const planned = new Set((data?.plannedMachines || []).map((x) => String(x).toUpperCase()));
+    let goalPieces = 0;
+    units.forEach((u) => {
+      if (!planned.size || u.ids.some((id) => planned.has(String(id).toUpperCase()))) goalPieces += u.pieces || 0;
+    });
     return {
       counts,
       total: machineIds.length,
       running: counts.running,
       pieces,
       goal,
-      goalPct: goal > 0 ? Math.round((pieces / goal) * 100) : null,
+      goalPieces,
+      goalPlanned: planned.size > 0,
+      goalPct: goal > 0 ? Math.round((goalPieces / goal) * 100) : null,
     };
   }, [machineIds, machinesById, units, data]);
 
@@ -348,6 +357,15 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             unit={summary.goalPct === null ? "" : `% (${formatNumber(summary.goal)})`}
             color="#a855f7"
             progress={summary.goalPct ?? 0}
+            title={
+              summary.goalPlanned
+                ? isJa
+                  ? `計画に入っている設備のみ：${formatNumber(summary.goalPieces)} / ${formatNumber(summary.goal)}個`
+                  : `Planned machines only: ${formatNumber(summary.goalPieces)} of ${formatNumber(summary.goal)} pcs`
+                : isJa
+                  ? "本日の計画に設備がないため、全設備で計算しています"
+                  : "No machines in today's plan, so every machine is counted"
+            }
           />
         </div>
 

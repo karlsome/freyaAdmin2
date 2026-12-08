@@ -4,7 +4,7 @@ import { STATUS_THEME, formatNumber } from "../twin/twinTheme";
 const RING = 2 * Math.PI * 52;
 
 /**
- * Goal ring (today's pieces vs goal) + who is producing the most.
+ * Goal ring (today's pieces on the planned machines vs goal) + who is producing the most.
  */
 export default function GoalPanel({ summary, units, onSelect, isJa }) {
   const pct = summary.goalPct;
@@ -34,7 +34,8 @@ export default function GoalPanel({ summary, units, onSelect, isJa }) {
         </svg>
         <div className="dash-goal__center">
           <strong>{pct === null ? "—" : `${pct}%`}</strong>
-          <span>{formatNumber(summary.pieces)} / {summary.goal ? formatNumber(summary.goal) : "—"}</span>
+          <span>{formatNumber(summary.goalPieces ?? summary.pieces)} / {summary.goal ? formatNumber(summary.goal) : "—"}</span>
+          {summary.goalPlanned && <span>{isJa ? "計画の設備のみ" : "planned machines"}</span>}
         </div>
       </div>
 
