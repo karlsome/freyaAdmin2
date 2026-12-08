@@ -52,7 +52,7 @@ export async function fetchLiveProductionMachines(factoryName, date) {
 /**
  * Live NG of every running machine and the defects it is made of (from the tablets' defect button logs).
  * Backend: Kurachi GET /api/defects/live -> { machines: [{ machine, 背番号, sessionID, worker, pieces, ng, pct,
- *   defects: [{ key, name, count }], over, alert, ack, acks }], rule: { pct, minNg, realertNg, realertPct } }
+ *   defects: [{ key, name, count }], over, alert, ack, acks }], rule: { pct, minNg, realertPct } }
  */
 export async function fetchLiveDefects(factoryName, date) {
   const params = new URLSearchParams({ factory: factoryName, date });
@@ -61,6 +61,22 @@ export async function fetchLiveDefects(factoryName, date) {
   if (!response.ok || !data?.success) throw new Error(data?.error || `API ${response.status}`);
   return data.data || { machines: [], rule: null };
 }
+
+/**
+ * Every factory's machines whose live NG alert is on right now (top-bar bell).
+ * Backend: Kurachi GET /api/defects/live/alerts -> { alerts: [{ factory, machine, 背番号, sessionID, worker, pieces, ng, pct,
+ *   defects, ack, ackCount }], rule }
+ */
+export async function fetchLiveDefectAlerts(date) {
+  const params = new URLSearchParams({ date });
+  const response = await fetch(`${BASE_URL}api/defects/live/alerts?${params.toString()}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.success) throw new Error(data?.error || `API ${response.status}`);
+  return data.data || { alerts: [], rule: null };
+}
+
+/** Sent after an acknowledgement so the bell re-reads the live alerts at once. */
+export const LIVE_DEFECTS_ACKED_EVENT = "liveDefects:acked";
 
 /** An admin acknowledged a machine's NG alert -> saved in Sasaki_Coating_MasterDB.freyaAdmin2Logs */
 export async function acknowledgeDefectAlert(payload) {

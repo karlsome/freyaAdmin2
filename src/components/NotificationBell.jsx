@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useLanguage } from "../contexts/LanguageContext";
 import { fetchDailyReportList } from "../services/api";
-import { readChecked, useDailyReportCount, todayLocal } from "../hooks/useDailyReportCount";
+import { readChecked, useDailyReportCount, todayLocal, liveAlertId } from "../hooks/useDailyReportCount";
 import { CATEGORY_META, SEVERITY_META, describeFinding, findingMachines } from "../utils/dailyReportText";
 import "./dailyReport/dailyReport.css";
 import useEscapeClose from "../hooks/useEscapeClose";
@@ -12,15 +12,15 @@ import { playNotifySound } from "../utils/notifySound";
 const PAGE_SIZE = 15;
 
 /**
- * Top-bar bell: today's Daily Report findings. Opens a popup list that
- * loads 15 at a time ("Load more"); clicking an item opens that card on the
- * report page.
+ * Top-bar bell: live NG alerts of runs still in progress (>= 3% NG, not acknowledged) on top,
+ * then today's Daily Report findings. Opens a popup list that loads 15 findings at a time
+ * ("Load more"); clicking an item opens that card (or the live section) on the report page.
  */
 export default function NotificationBell() {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
   const isJa = language === "ja";
-  const { count, newTick } = useDailyReportCount();
+  const { count, newTick, liveAlerts } = useDailyReportCount();
   // Shake the bell when a new finding arrives (newTick only rises for findings not seen before).
   const [shake, setShake] = useState(0);
   const lastTick = useRef(0);
@@ -115,13 +115,43 @@ export default function NotificationBell() {
             <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-outline">{isJa ? "デイリーレポート" : "Daily report"}</p>
               <p className="text-sm font-semibold text-on-surface truncate">
-                {isJa ? `本日（${list.date || todayLocal()}）· 未確認 ${list.total || count || 0}件` : `Today (${list.date || todayLocal()}) · ${list.total || count || 0} unchecked`}
+                {isJa
+                  ? `本日（${list.date || todayLocal()}）· 未確認 ${list.total || 0}件${liveAlerts.length ? ` · 生産中 ${liveAlerts.length}件` : ""}`
+                  : `Today (${list.date || todayLocal()}) · ${list.total || 0} unchecked${liveAlerts.length ? ` · ${liveAlerts.length} live` : ""}`}
               </p>
             </div>
             <span className="material-symbols-outlined text-outline" style={{ fontSize: 18 }}>summarize</span>
           </div>
 
           <div className="max-h-[60vh] overflow-y-auto p-1.5">
+            {liveAlerts.length > 0 && (
+              <ul className="space-y-0.5 mb-1 pb-1 border-b border-separator/40">
+                {liveAlerts.map((a) => (
+                  <li key={liveAlertId(a)}>
+                    <button
+                      type="button"
+                      onClick={() => goTo(`/factory/reports?date=${todayLocal()}&live=1`)}
+                      className="w-full flex items-start gap-3 rounded-xl px-3 py-2.5 text-left transition-all hover:bg-primary/10"
+                    >
+                      <span className="relative mt-1.5 flex h-2.5 w-2.5 flex-shrink-0 mx-[4px]">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-60" />
+                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-500" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13px] font-semibold leading-snug text-on-surface">
+                          {isJa ? `${a.machine}：生産中の不良率が高い（${a.背番号}）` : `${a.machine}: high NG in a run in progress (${a.背番号})`}
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-outline truncate">
+                          {a.factory}{a.worker ? ` · ${a.worker}` : ""} · <span className="font-semibold text-[var(--status-defect)]">{a.pct}%</span> · NG {a.ng}/{a.pieces}
+                          {a.ack ? (isJa ? ` · 前回 ${a.ack.pct}% で確認済み` : ` · acknowledged at ${a.ack.pct}%`) : ""}
+                        </span>
+                      </span>
+                      <span className="flex-shrink-0 rounded-full bg-red-600 px-2 h-5 leading-5 text-[10px] font-bold text-white">{isJa ? "生産中" : "Live"}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             {error ? (
               <p className="px-3 py-6 text-center text-sm text-[var(--status-defect)]">{error}</p>
             ) : list.items.length === 0 && loading ? (

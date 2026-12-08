@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchLiveDefects } from "../../services/digitalTwinApi";
 import LiveDefectsCard from "../twin/LiveDefectsCard";
 import "../twin/twin.css";
@@ -13,6 +13,7 @@ export default function LiveDefectsSection({ factories = [], date, isJa }) {
   const [byFactory, setByFactory] = useState({});
   const [rule, setRule] = useState(null);
   const [loaded, setLoaded] = useState(false);
+  const sectionRef = useRef(null);
   const key = factories.join("|");
 
   const load = useCallback(async () => {
@@ -49,9 +50,18 @@ export default function LiveDefectsSection({ factories = [], date, isJa }) {
   cards.sort((a, b) => score(b)[0] - score(a)[0] || score(b)[1] - score(a)[1]);
   const alertCount = cards.filter((c) => c.entries.some((e) => e.alert)).length;
 
+  // Opened from the bell (?live=1): scroll here once the section has loaded
+  const scrolled = useRef(false);
+  useEffect(() => {
+    if (!loaded || scrolled.current) return;
+    if (new URLSearchParams(window.location.search).get("live") !== "1") return;
+    scrolled.current = true;
+    sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [loaded]);
+
   if (!loaded) return null;
   return (
-    <section className="space-y-3" aria-label={isJa ? "生産中の不良" : "Live defects"}>
+    <section id="live-defects" ref={sectionRef} className="space-y-3 scroll-mt-24" aria-label={isJa ? "生産中の不良" : "Live defects"}>
       <h2 className="text-h3 text-[var(--text-primary)] flex items-center gap-2">
         <span className="relative flex h-2.5 w-2.5">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-60" />
@@ -67,8 +77,8 @@ export default function LiveDefectsSection({ factories = [], date, isJa }) {
       </h2>
       <p className="text-[12px] text-[var(--text-muted)]">
         {isJa
-          ? `まだ提出されていない生産の不良です（15秒ごとに更新）。${rule?.pct ?? 3}%以上かつ${rule?.minNg ?? 5}個以上で赤くなります。`
-          : `NG of runs not submitted yet (updates every 15 s). Turns red at ${rule?.pct ?? 3}% or more with at least ${rule?.minNg ?? 5} NG.`}
+          ? `まだ提出されていない生産の不良です（15秒ごとに更新）。${rule?.pct ?? 3}%以上かつ${rule?.minNg ?? 5}個以上で赤くなります。確認後は、確認時の%より${rule?.realertPct ?? 3}ポイント上がると再び赤くなります。`
+          : `NG of runs not submitted yet (updates every 15 s). Turns red at ${rule?.pct ?? 3}% or more with at least ${rule?.minNg ?? 5} NG. After an acknowledgement it turns red again once the % is ${rule?.realertPct ?? 3} points above the acknowledged %.`}
       </p>
       {cards.length === 0 ? (
         <div className="freya-card p-4 text-[13px] text-[var(--text-muted)] flex items-center gap-2">

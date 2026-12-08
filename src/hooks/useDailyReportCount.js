@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { fetchDailyReportSummary } from "../services/api";
+import { fetchLiveDefectAlerts, LIVE_DEFECTS_ACKED_EVENT } from "../services/digitalTwinApi";
 
 /**
  * Number of UNCHECKED findings in today's Daily Report — the same number as the
@@ -8,6 +9,7 @@ import { fetchDailyReportSummary } from "../services/api";
  */
 export const DAILY_REPORT_EVENT = "dailyReport:count";
 const POLL_MS = 2 * 60 * 1000; // the server caches the report for 5 min, so this is cheap
+const LIVE_POLL_MS = 20 * 1000; // live NG alerts of runs not submitted yet (server caches 5 s per factory)
 const checkedKey = (date) => `dailyReport.checked.${date}`;
 
 export function todayLocal() {
@@ -37,12 +39,18 @@ export function announceDailyReportCount(date, ids) {
   window.dispatchEvent(new CustomEvent(DAILY_REPORT_EVENT, { detail: { date, ids } }));
 }
 
+/** One id per alert episode: a re-alert after an acknowledgement (ackCount grows) counts as a new one. */
+export const liveAlertId = (a) => `live:${a.factory}|${a.machine}|${a.sessionID}|${a.ackCount || 0}`;
+
 /**
- * Returns { count, newTick }: count = unchecked findings today; newTick goes up each time a finding
- * appears that this tab had not seen before (not on first load, not when a card is un-checked).
+ * Returns { count, newTick, liveAlerts }:
+ *   count = unchecked findings today + live NG alerts (running, not submitted, not acknowledged);
+ *   newTick goes up each time a finding or live alert appears that this tab had not seen before
+ *   (not on first load, not when a card is un-checked).
  */
 export function useDailyReportCount() {
-  const [count, setCount] = useState(null);
+  const [reportCount, setCount] = useState(null);
+  const [liveAlerts, setLiveAlerts] = useState([]);
   const [newTick, setNewTick] = useState(0);
 
   useEffect(() => {
@@ -75,7 +83,29 @@ export function useDailyReportCount() {
         })
         .catch(() => {});
     };
+    // Live alerts: their own "seen" set, so the first answer is a baseline (no shake on page load)
+    let seenLive = null; // { date, ids:Set }
+    const loadLive = () => {
+      const date = todayLocal();
+      fetchLiveDefectAlerts(date)
+        .then((d) => {
+          if (!alive) return;
+          const alerts = d.alerts || [];
+          const ids = alerts.map(liveAlertId);
+          if (!seenLive || seenLive.date !== date) seenLive = { date, ids: new Set(ids) };
+          else {
+            const fresh = ids.filter((id) => !seenLive.ids.has(id));
+            fresh.forEach((id) => seenLive.ids.add(id));
+            if (fresh.length) setNewTick((n) => n + 1);
+          }
+          setLiveAlerts(alerts);
+        })
+        .catch(() => {});
+    };
     load();
+    loadLive();
+    const liveTimer = setInterval(loadLive, LIVE_POLL_MS);
+    window.addEventListener(LIVE_DEFECTS_ACKED_EVENT, loadLive);
     const timer = setInterval(() => {
       knownIds = null; // re-ask the server: today's report grows during the day
       load();
@@ -93,10 +123,13 @@ export function useDailyReportCount() {
     return () => {
       alive = false;
       clearInterval(timer);
+      clearInterval(liveTimer);
+      window.removeEventListener(LIVE_DEFECTS_ACKED_EVENT, loadLive);
       window.removeEventListener(DAILY_REPORT_EVENT, onEvent);
       window.removeEventListener("storage", onStorage);
     };
   }, []);
 
-  return { count, newTick };
+  const count = reportCount == null && !liveAlerts.length ? null : (reportCount || 0) + liveAlerts.length;
+  return { count, newTick, liveAlerts };
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { acknowledgeDefectAlert } from "../../services/digitalTwinApi";
+import { acknowledgeDefectAlert, LIVE_DEFECTS_ACKED_EVENT } from "../../services/digitalTwinApi";
 import { currentAdmin } from "../../hooks/useLiveDefects";
 import { formatNumber } from "./twinTheme";
 
@@ -43,6 +43,8 @@ export default function LiveDefectsCard({ entries = [], isJa, factory, date, rul
   const history = list.flatMap((e) => (e.acks || []).map((a) => ({ ...a, machine: e.machine })))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const limit = rule?.pct ?? 3;
+  // After an acknowledgement the alert comes back when the % is realertPct points above the acknowledged %
+  const nextAlertPct = lastAck?.pct != null ? Math.round((Number(lastAck.pct) + (rule?.realertPct ?? 3)) * 10) / 10 : null;
 
   async function acknowledge() {
     setBusy(true);
@@ -55,6 +57,7 @@ export default function LiveDefectsCard({ entries = [], isJa, factory, date, rul
           ng: e.ng, pieces: e.pieces, pct: e.pct, defects: e.defects, by: who.by, role: who.role,
         });
       }
+      window.dispatchEvent(new CustomEvent(LIVE_DEFECTS_ACKED_EVENT));
       await onAcked?.();
     } catch (err) {
       setError(err.message || "Failed");
@@ -103,8 +106,8 @@ export default function LiveDefectsCard({ entries = [], isJa, factory, date, rul
         <div className="twin-defects__acked">
           <span className="material-symbols-outlined">task_alt</span>
           {isJa
-            ? `${lastAck.by} が ${hhmm(lastAck.at)} に確認（NG ${lastAck.ng}${lastAck.pct != null ? `・${lastAck.pct}%` : ""}）`
-            : `Acknowledged by ${lastAck.by} at ${hhmm(lastAck.at)} (NG ${lastAck.ng}${lastAck.pct != null ? `, ${lastAck.pct}%` : ""})`}
+            ? `${lastAck.by} が ${hhmm(lastAck.at)} に確認（NG ${lastAck.ng}${lastAck.pct != null ? `・${lastAck.pct}%` : ""}）${nextAlertPct != null ? `・${nextAlertPct}%で再通知` : ""}`
+            : `Acknowledged by ${lastAck.by} at ${hhmm(lastAck.at)} (NG ${lastAck.ng}${lastAck.pct != null ? `, ${lastAck.pct}%` : ""})${nextAlertPct != null ? ` · alerts again at ${nextAlertPct}%` : ""}`}
         </div>
       )}
 
