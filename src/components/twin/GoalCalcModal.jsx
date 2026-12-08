@@ -1,4 +1,6 @@
+import { useState } from "react";
 import ModalShell from "../ModalShell";
+import MadeBreakdownModal from "./MadeBreakdownModal";
 import { formatNumber } from "./twinTheme";
 
 /**
@@ -9,6 +11,7 @@ import { formatNumber } from "./twinTheme";
  * data:    digital-twin payload (plannedMachines, goalItems, productionDate)
  */
 export default function GoalCalcModal({ open, onClose, summary, units = [], data, isJa }) {
+  const [madeRow, setMadeRow] = useState(null);
   if (!open) return null;
   const planned = new Set((data?.plannedMachines || []).map((x) => String(x).toUpperCase()));
   const hasPlan = planned.size > 0;
@@ -124,7 +127,16 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
                       {r.sebanggo ? <div className="text-[11px] font-normal text-[var(--text-muted)]">{isJa ? "生産中" : "Running"} {r.sebanggo}</div> : null}
                     </td>
                     <td className={td}>{planChips(r)}</td>
-                    <td className={`${td} text-right font-mono font-bold text-[var(--freya-blue)] freya-tabular`}>{formatNumber(r.pieces || 0)}</td>
+                    <td className={`${td} text-right`}>
+                      <button
+                        type="button"
+                        onClick={() => setMadeRow(r)}
+                        title={isJa ? "提出済み・生産中の内訳を表示" : "Show submitted and in-progress"}
+                        className="cursor-pointer rounded-[4px] px-1.5 py-0.5 -mx-1.5 font-mono font-bold text-[var(--freya-blue)] freya-tabular underline decoration-dotted underline-offset-4 hover:bg-[var(--freya-blue)]/10"
+                      >
+                        {formatNumber(r.pieces || 0)}
+                      </button>
+                    </td>
                     <td className={`${td} w-[140px]`}>
                       {p == null ? (
                         <span className="text-[var(--text-muted)]">—</span>
@@ -174,6 +186,7 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
           </div>
         )}
       </div>
+      {madeRow ? <MadeBreakdownModal row={madeRow} data={data} isJa={isJa} onClose={() => setMadeRow(null)} /> : null}
     </ModalShell>
   );
 }
