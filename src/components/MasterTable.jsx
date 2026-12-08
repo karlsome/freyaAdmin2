@@ -90,8 +90,8 @@ export default function MasterTable({
       return {
         ...column,
         sortable: false,   // not a database field, so the server cannot sort by it
-        width: 96,
-        minWidth: 80,
+        width: 112,
+        minWidth: 104,
         headerCellClassName: "px-4 py-2.5 text-left whitespace-nowrap",
         headerButtonClassName: "ui-table-heading inline-flex items-center gap-2 text-[12px] font-semibold text-[var(--text-muted)] uppercase tracking-[0.04em]",
         cellClassName: "px-4 py-3 whitespace-nowrap",
