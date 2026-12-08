@@ -46,7 +46,7 @@ export const liveAlertId = (a) => `live:${a.factory}|${a.machine}|${a.sessionID}
  * Returns { count, newTick, liveAlerts, liveRule }:
  *   count = unchecked findings today + live NG alerts (running, not submitted, not acknowledged);
  *   newTick goes up each time a finding or live alert appears that this tab had not seen before
- *   (not on first load, not when a card is un-checked).
+ *   (report findings: not on first load, not when a card is un-checked; live alerts: also on first load).
  */
 export function useDailyReportCount() {
   const [reportCount, setCount] = useState(null);
@@ -84,7 +84,7 @@ export function useDailyReportCount() {
         })
         .catch(() => {});
     };
-    // Live alerts: their own "seen" set, so the first answer is a baseline (no shake on page load)
+    // Live alerts: their own "seen" set; unlike report findings, alerts already on at page load also shake + sound
     let seenLive = null; // { date, ids:Set }
     const loadLive = () => {
       const date = todayLocal();
@@ -93,8 +93,11 @@ export function useDailyReportCount() {
           if (!alive) return;
           const alerts = d.alerts || [];
           const ids = alerts.map(liveAlertId);
-          if (!seenLive || seenLive.date !== date) seenLive = { date, ids: new Set(ids) };
-          else {
+          if (!seenLive || seenLive.date !== date) {
+            seenLive = { date, ids: new Set(ids) };
+            // Alerts already on when the page opens still ring the bell (a run is over 3% right now)
+            if (ids.length) setNewTick((n) => n + 1);
+          } else {
             const fresh = ids.filter((id) => !seenLive.ids.has(id));
             fresh.forEach((id) => seenLive.ids.add(id));
             if (fresh.length) setNewTick((n) => n + 1);
