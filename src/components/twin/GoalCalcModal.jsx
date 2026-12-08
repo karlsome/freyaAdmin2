@@ -40,6 +40,44 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
       };
     })
     .sort((a, b) => Number(b.counted) - Number(a.counted) || (b.pieces || 0) - (a.pieces || 0));
+  // Made per 背番号 (whole factory, a pair's submitted runs once): submitted pressDB pieces + the run in progress now
+  const byId = Object.fromEntries((data?.machines || []).map((m) => [m.id, m]));
+  const madeBySerial = new Map(); // serial -> { submitted, live }
+  const runningSerials = new Set();
+  const addMade = (serial, key, n) => {
+    if (!serial) return;
+    const e = madeBySerial.get(serial) || { submitted: 0, live: 0 };
+    e[key] += Number(n) || 0;
+    madeBySerial.set(serial, e);
+  };
+  units.forEach((u) => {
+    const primary = byId[u.id];
+    ((u.together ? primary?.pair?.completedRuns : primary?.completedRuns) || []).forEach((r) => addMade(r.sebanggo, "submitted", r.pieces));
+    u.ids.forEach((id) => {
+      const a = byId[id]?.activeRun;
+      if (!a?.sebanggo) return;
+      runningSerials.add(a.sebanggo);
+      addMade(a.sebanggo, "live", a.pieces);
+    });
+  });
+  // Hand the made pieces to the planned chips in order (same part planned twice: the first chip fills first)
+  const left = new Map([...madeBySerial].map(([k, v]) => [k, v.submitted + v.live]));
+  rows.forEach((r) => {
+    r.items = r.items.map((item) => {
+      const have = left.get(item.serial) || 0;
+      const take = item.quantity > 0 ? Math.min(have, item.quantity) : have;
+      left.set(item.serial, have - take);
+      const made = madeBySerial.get(item.serial) || { submitted: 0, live: 0 };
+      return {
+        ...item,
+        made: take,
+        fill: item.quantity > 0 ? Math.min(1, take / item.quantity) : take > 0 ? 1 : 0,
+        running: runningSerials.has(item.serial),
+        submitted: made.submitted,
+        live: made.live,
+      };
+    });
+  });
   const countedRows = rows.filter((r) => r.counted);
   const leftRows = rows.filter((r) => !r.counted);
   const plannedSum = countedRows.reduce((s, r) => s + r.plannedTotal, 0);
@@ -59,14 +97,36 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
   const planChips = (r) =>
     r.items.length ? (
       <div className="flex flex-wrap gap-1">
-        {r.items.map((item, i) => (
-          <span
-            key={`${item.serial}-${i}`}
-            className="rounded-[4px] border border-[var(--freya-blue)]/25 bg-[var(--freya-blue)]/5 px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)]"
-          >
-            {item.serial} <span className="font-semibold text-[var(--freya-blue)]">{formatNumber(item.quantity)}</span>
-          </span>
-        ))}
+        {r.items.map((item, i) => {
+          const done = item.fill >= 1;
+          const charging = item.running && !done;
+          const started = item.fill > 0;
+          const tip = isJa
+            ? `${item.serial}：計画 ${formatNumber(item.quantity)} / 実績 ${formatNumber(item.made)}（提出済み ${formatNumber(item.submitted)}・生産中 ${formatNumber(item.live)}）`
+            : `${item.serial}: planned ${formatNumber(item.quantity)} / made ${formatNumber(item.made)} (submitted ${formatNumber(item.submitted)}, in progress ${formatNumber(item.live)})`;
+          return (
+            <span
+              key={`${item.serial}-${i}`}
+              title={tip}
+              className={`goal-chip relative overflow-hidden rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)] ${
+                started ? "border-emerald-500/50 bg-emerald-500/5" : "border-[var(--freya-blue)]/25 bg-[var(--freya-blue)]/5"
+              }`}
+            >
+              {started && (
+                <span
+                  aria-hidden="true"
+                  className={`goal-chip__fill ${charging ? "goal-chip__fill--charging" : ""}`}
+                  style={{ width: `${Math.round(item.fill * 100)}%` }}
+                />
+              )}
+              <span className="relative">
+                {item.serial}{" "}
+                <span className={`font-semibold ${started ? "text-emerald-700 dark:text-emerald-300" : "text-[var(--freya-blue)]"}`}>{formatNumber(item.quantity)}</span>
+                {done && <span className="material-symbols-outlined align-[-2px] ml-0.5 text-emerald-700 dark:text-emerald-300" style={{ fontSize: 12 }}>check</span>}
+              </span>
+            </span>
+          );
+        })}
         {r.items.length > 1 ? (
           <span className="rounded-[4px] border border-[var(--freya-blue)] bg-[var(--freya-blue)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
             {isJa ? "合計" : "Total"} {formatNumber(r.plannedTotal)}
