@@ -39,6 +39,8 @@ export default function BladeReplacementTab() {
   const L = (en, ja) => (isJa ? ja : en);
 
   const [docs, setDocs] = useState([]);
+  const [bladeMaster, setBladeMaster] = useState([]);
+  const [selectedBlade, setSelectedBlade] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -73,10 +75,28 @@ export default function BladeReplacementTab() {
       .then((res) => { if (active) setDocs(Array.isArray(res) ? res : []); })
       .catch((err) => { if (active) setError(err?.message || "Failed to load"); })
       .finally(() => { if (active) setLoading(false); });
+    query("Sasaki_Coating_MasterDB", "NCBladeDB", {})
+      .then((res) => { if (active) setBladeMaster(Array.isArray(res) ? res : []); })
+      .catch(() => {});
     return () => { active = false; };
   }, [reload]);
 
+  const bladeImage = useMemo(() => {
+    const map = {};
+    for (const b of bladeMaster) {
+      if (b?.name && b.imageURL) map[b.name] = b.imageURL;
+      const id = b?._id?.$oid ?? b?._id;
+      if (id && b.imageURL) map[String(id)] = b.imageURL;
+    }
+    return map;
+  }, [bladeMaster]);
+
   const allEvents = useMemo(() => docs.flatMap(extractBladeEvents), [docs]);
+
+  const bladeOptions = useMemo(
+    () => [...new Set(allEvents.flatMap((e) => e.blades.map((b) => b.bladeName)).filter(Boolean))].sort(naturalCompare),
+    [allEvents]
+  );
 
   const factoryOptions = useMemo(
     () => [...new Set(allEvents.map((e) => e.factory))].sort(naturalCompare),
@@ -90,13 +110,14 @@ export default function BladeReplacementTab() {
       .filter((e) => !dateFrom || e.date >= dateFrom)
       .filter((e) => !dateTo || e.date <= dateTo)
       .filter((e) => !selectedFactories.length || selectedFactories.includes(e.factory))
+      .filter((e) => !selectedBlade || e.blades.some((b) => b.bladeName === selectedBlade))
       .filter((e) => {
         if (!q) return true;
-        return [e.machine, e.partNo, e.backNo, e.worker, e.note, e.comment]
+        return [e.machine, e.partNo, e.backNo, e.worker, e.note, e.comment, e.originalComment, ...e.blades.map((b) => `${b.head} ${b.bladeName}`)]
           .some((v) => String(v || "").toLowerCase().includes(q));
       })
       .sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start));
-  }, [allEvents, dateFrom, dateTo, selectedFactories, search]);
+  }, [allEvents, dateFrom, dateTo, selectedFactories, selectedBlade, search]);
 
   // factory -> machine -> stats
   const groups = useMemo(() => {
@@ -122,8 +143,13 @@ export default function BladeReplacementTab() {
             const avgMinutes = timed.length
               ? Math.round(timed.reduce((s, e) => s + e.minutes, 0) / timed.length)
               : null;
+            const bladeTally = {};
+            for (const e of list) for (const b of e.blades) {
+              if (b.bladeName) bladeTally[b.bladeName] = (bladeTally[b.bladeName] || 0) + 1;
+            }
             return {
               machine,
+              bladeTally: Object.entries(bladeTally).sort((a, b) => b[1] - a[1]),
               count: list.length,
               last,
               daysSince: last ? dayDiff(last, today) : null,
@@ -263,6 +289,29 @@ export default function BladeReplacementTab() {
             </div>
           </div>
 
+          {bladeOptions.length > 0 && (
+            <div>
+              <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">{L("Blade", "刃物")}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {["", ...bladeOptions].map((b) => (
+                  <button
+                    key={b || "all"}
+                    type="button"
+                    onClick={() => setSelectedBlade(b)}
+                    className={`inline-flex items-center gap-1.5 rounded-[6px] border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      selectedBlade === b
+                        ? "border-[var(--freya-blue)] bg-[var(--freya-blue)]/10 text-[var(--freya-blue)]"
+                        : "border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {b && bladeImage[b] && <img src={bladeImage[b]} alt="" className="h-4 w-4 rounded-[3px] object-cover" />}
+                    {b || L("All", "すべて")}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="flex-1 min-w-[220px]">
             <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">{L("Search", "検索")}</div>
             <input
@@ -349,6 +398,16 @@ export default function BladeReplacementTab() {
                       <div className="mt-2.5 h-1.5 rounded-full bg-[var(--surface-hover)] overflow-hidden">
                         <div className="h-full rounded-full bg-[var(--freya-blue)]" style={{ width: `${(m.count / g.max) * 100}%` }} />
                       </div>
+                      {m.bladeTally.length > 0 && (
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {m.bladeTally.map(([name, n]) => (
+                            <span key={name} className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-primary)]">
+                              {bladeImage[name] && <img src={bladeImage[name]} alt="" className="h-3.5 w-3.5 rounded-[2px] object-cover" />}
+                              {name} <span className="text-[var(--text-muted)]">{n}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <dl className="mt-3 space-y-1 text-[11px]">
                         <div className="flex justify-between gap-2">
                           <dt className="text-[var(--text-muted)]">{L("Last", "最終")}</dt>
@@ -414,6 +473,7 @@ export default function BladeReplacementTab() {
                       <th className="px-4 py-2.5 font-semibold whitespace-nowrap">{L("Date", "日付")}</th>
                       <th className="px-4 py-2.5 font-semibold whitespace-nowrap">{L("Time", "時間")}</th>
                       <th className="px-4 py-2.5 font-semibold whitespace-nowrap">{L("Machine", "設備")}</th>
+                      <th className="px-4 py-2.5 font-semibold whitespace-nowrap">{L("Blade", "刃物")}</th>
                       <th className="px-4 py-2.5 font-semibold whitespace-nowrap">{L("Part", "品番 / 背番号")}</th>
                       <th className="px-4 py-2.5 font-semibold whitespace-nowrap">{L("Worker", "作業者")}</th>
                       <th className="px-4 py-2.5 font-semibold">{L("Maintenance note", "メンテナンス内容")}</th>
@@ -435,6 +495,30 @@ export default function BladeReplacementTab() {
                           )}
                           {!selectedMachine && <span className="block text-[10px] text-[var(--text-muted)]">{e.factory}</span>}
                         </td>
+                        <td className="px-4 py-2.5 whitespace-nowrap">
+                          {e.blades.length ? (
+                            <div className="space-y-1">
+                              {e.blades.map((b) => (
+                                <div key={`${b.head}-${b.bladeName}`} className="flex items-center gap-2">
+                                  {(bladeImage[b.bladeId] || bladeImage[b.bladeName]) ? (
+                                    <img src={bladeImage[b.bladeId] || bladeImage[b.bladeName]} alt="" className="h-7 w-7 rounded-[4px] border border-[var(--border)] object-cover" />
+                                  ) : (
+                                    <span className="h-7 w-7 rounded-[4px] border border-[var(--border)] bg-[var(--surface-hover)]" />
+                                  )}
+                                  <span>
+                                    <span className="block font-semibold text-[var(--text-primary)]">{b.bladeName || "—"}</span>
+                                    <span className="block text-[10px] text-[var(--text-muted)]">{b.head}</span>
+                                  </span>
+                                </div>
+                              ))}
+                              {e.bladeAssumed && (
+                                <span className="block text-[10px] text-amber-700">{L("Not written, assumed", "記載なし・推定")}</span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[var(--text-muted)]">—</span>
+                          )}
+                        </td>
                         <td className="px-4 py-2.5 whitespace-nowrap text-[var(--text-primary)]">
                           {e.partNo || "—"}
                           {e.backNo && <span className="block text-[10px] text-[var(--text-muted)]">{e.backNo}</span>}
@@ -442,6 +526,11 @@ export default function BladeReplacementTab() {
                         <td className="px-4 py-2.5 whitespace-nowrap text-[var(--text-primary)]">{e.worker || "—"}</td>
                         <td className="px-4 py-2.5 min-w-[260px] max-w-[460px]">
                           <p className="font-semibold text-[var(--text-primary)]">{e.note}</p>
+                          {e.originalComment && (
+                            <p className="mt-1 whitespace-pre-line text-[11px] text-[var(--text-muted)] line-clamp-3">
+                              {L("Typed", "入力内容")}: {e.originalComment}
+                            </p>
+                          )}
                           {e.migrated && e.comment && (
                             <p className="mt-1 whitespace-pre-line text-[11px] text-[var(--text-muted)] line-clamp-4">
                               {L("Worker comment", "作業者コメント")}: {e.comment}

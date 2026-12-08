@@ -7,6 +7,13 @@
 // Older records that had it only in the general Comment field were moved into
 // Maintenance_Data.records as "刃物交換" on 2026-12-08 (those records carry
 // migratedFrom: "Comment"), so only Maintenance_Data is read here.
+// The same day every blade replacement record was standardized to
+//   { comment: "刃物交換", type: "bladeReplacement",
+//     blades: [{ head: "SP4"|"SP6"|"SP3", bladeId, bladeName }],   // CNC machines only
+//     bladeAssumed?: true,        // nothing written about the head: SP4 / E21-1 assumed
+//     originalComment?: "...",    // what the worker had typed
+//     machines?: ["OZNC04"] }     // tablet records: the machine(s) of a paired tablet that got the blade
+// Records without machines count for every machine in 設備.
 
 // Japanese: 刃物交換 / 刃の交換 / 刃交換 / 刃の調整交換 / 刃の掃除、交換 / ブレード交換 / 刃物交 (typo)
 const JP_RE = /刃物?の?(?:調整|掃除)?[、・\s]*交換|刃物交|ブレード[、\s]*の?交換|チャンゲ\s*blade/i;
@@ -80,6 +87,10 @@ export function extractBladeEvents(doc) {
       ...base,
       key: `${id}-m${idx}`,
       migrated: r.migratedFrom === "Comment",
+      originalComment: r.originalComment || "",
+      blades: Array.isArray(r.blades) ? r.blades.filter((b) => b && (b.bladeName || b.head)) : [],
+      bladeAssumed: Boolean(r.bladeAssumed),
+      recordMachines: Array.isArray(r.machines) ? r.machines.filter(Boolean) : [],
       start: r.startTime || "",
       end: r.endTime || "",
       minutes: minutesBetween(r.startTime, r.endTime),
@@ -89,6 +100,9 @@ export function extractBladeEvents(doc) {
     });
   });
 
-  const machines = splitMachines(doc["設備"]);
-  return found.flatMap((evt) => machines.map((machine) => ({ ...evt, key: `${evt.key}-${machine}`, machine })));
+  const docMachines = splitMachines(doc["設備"]);
+  return found.flatMap((evt) => {
+    const machines = evt.recordMachines.length ? evt.recordMachines : docMachines;
+    return machines.map((machine) => ({ ...evt, key: `${evt.key}-${machine}`, machine }));
+  });
 }
