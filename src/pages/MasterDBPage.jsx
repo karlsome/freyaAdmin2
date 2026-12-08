@@ -16,6 +16,8 @@ import MasterProductEditModal from "../components/MasterProductEditModal";
 import MasterStatsStrip from "../components/MasterStatsStrip";
 import MasterTable from "../components/MasterTable";
 import MasterTabNav from "../components/MasterTabNav";
+import { fetchNcProgramCounts } from "../services/ncApi";
+import { fetchScnaNcProgramCounts } from "../services/scnaApi";
 import {
   batchUpdateMasterRecords,
   createMasterRecord,
@@ -137,6 +139,8 @@ export default function MasterDBPage() {
   const [flash, setFlash] = useState(null);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const requestIdRef = useRef(0);
+  // { nc, scna }: active program counts per 背番号 (ncProgramsDB for AOL cutters, scnaNCProgramsDB for SCNA)
+  const [pceCounts, setPceCounts] = useState(null);
   const distinctCacheRef = useRef(new Map());
 
   const activeTabMeta = getMasterTabMeta(activeTab);
@@ -150,7 +154,15 @@ export default function MasterDBPage() {
   const isBomDBTab = activeTab === "bomDB";
   const isSpecialTab = isProductPDFTab || isMaterialPDFTab || isFuryoKanriTab || isFactoryTab || isSetsubiTab || isPceFilesTab || isBomDBTab;
   const fieldDefinitions = buildMasterFieldDefinitions(schemaFields, records, activeTab);
-  const columns = getMasterTableColumns(records, schemaFields, activeTab);
+  const baseColumns = getMasterTableColumns(records, schemaFields, activeTab);
+  // 内装品 DB: computed "pce" column right after 背番号 (True = an active NC program exists for the item)
+  const columns = activeTab === "masterDB"
+    ? (() => {
+        const at = baseColumns.findIndex((c) => c.key === "背番号");
+        const pceColumn = { key: "pce", label: "pce" };
+        return at < 0 ? [pceColumn, ...baseColumns] : [...baseColumns.slice(0, at + 1), pceColumn, ...baseColumns.slice(at + 1)];
+      })()
+    : baseColumns;
   const batchEditEnabled = Object.keys(advancedQuery).length > 0 && stats.filteredCount > 0;
 
   useEffect(() => {
@@ -249,6 +261,30 @@ export default function MasterDBPage() {
       cancelled = true;
     };
   }, [activeTab, page, pageSize, sort, simpleFilters, advancedQuery, searchTags, schemaFields, searchLogicMode, refreshNonce, isSpecialTab]);
+
+  useEffect(() => {
+    if (activeTab !== "masterDB") return undefined;
+    let cancelled = false;
+    Promise.all([
+      fetchNcProgramCounts().catch(() => null),
+      fetchScnaNcProgramCounts().catch(() => null),
+    ]).then(([nc, scna]) => {
+      if (!cancelled) setPceCounts({ nc, scna });   // a failed request stays null -> "…", never a wrong False
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, refreshNonce]);
+
+  // SCNA items look in the SCNA program collection, everything else in ncProgramsDB. null = still loading.
+  const hasPce = useCallback((record) => {
+    if (!pceCounts) return null;
+    const sebanggo = String(record?.["背番号"] ?? "").trim();
+    if (!sebanggo) return false;
+    const source = String(record?.["工場"] ?? "").trim() === "SCNA" ? pceCounts.scna : pceCounts.nc;
+    if (!source) return null;
+    return Number(source[sebanggo] || 0) > 0;
+  }, [pceCounts]);
 
   const loadDistinctOptions = useCallback(async (field) => {
     const cacheKey = `${activeTab}:${field}`;
@@ -836,6 +872,7 @@ export default function MasterDBPage() {
               setPageSize(nextPageSize);
             }}
             onRowClick={handleSelectRecord}
+            hasPce={activeTab === "masterDB" ? hasPce : undefined}
           />
         </>
       )}

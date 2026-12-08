@@ -33,6 +33,16 @@ function renderImageCell(record, isJa) {
   );
 }
 
+// "pce" column (内装品 DB): computed, not stored. hasPce(record) -> true / false / null (counts still loading)
+function renderPceCell(value) {
+  if (value == null) return <span className="text-[11px] text-[var(--text-muted)]">…</span>;
+  return value ? (
+    <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300">True</span>
+  ) : (
+    <span className="inline-flex items-center rounded-full bg-surface-container px-2 py-0.5 text-[11px] font-semibold text-outline">False</span>
+  );
+}
+
 function getRecordValue(record, key) {
   if (!record || typeof record !== 'object') return '';
   if (record[key] !== undefined && record[key] !== null) return record[key];
@@ -56,6 +66,7 @@ export default function MasterTable({
   onPageChange,
   onPageSizeChange,
   onRowClick,
+  hasPce,
 }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
@@ -72,6 +83,24 @@ export default function MasterTable({
         cellClassName: "px-4 py-3 whitespace-nowrap",
         disableCellWrapper: true,
         renderCell: (record) => renderImageCell(record, isJa),
+      };
+    }
+
+    if (column.key === "pce") {
+      return {
+        ...column,
+        sortable: false,   // not a database field, so the server cannot sort by it
+        width: 96,
+        minWidth: 80,
+        headerCellClassName: "px-4 py-2.5 text-left whitespace-nowrap",
+        headerButtonClassName: "ui-table-heading inline-flex items-center gap-2 text-[12px] font-semibold text-[var(--text-muted)] uppercase tracking-[0.04em]",
+        cellClassName: "px-4 py-3 whitespace-nowrap",
+        disableCellWrapper: true,
+        getCellTitle: (record) => {
+          const v = hasPce ? hasPce(record) : null;
+          return v == null ? "" : String(v);
+        },
+        renderCell: (record) => renderPceCell(hasPce ? hasPce(record) : null),
       };
     }
 

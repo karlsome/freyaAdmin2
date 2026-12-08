@@ -20,6 +20,11 @@ export async function fetchNcMachineTypes(factory) {
   return parseJson(await fetch(`${BASE_URL}api/nc-programs/machine-types${qs}`), "Failed to load machine types");
 }
 
+// -> { <背番号>: <number of active programs> } (any machine type / machine)
+export async function fetchNcProgramCounts() {
+  return parseJson(await fetch(`${BASE_URL}api/nc-programs/counts`), "Failed to load NC program counts");
+}
+
 export async function fetchNcPrograms(sebanggo) {
   const payload = await parseJson(
     await fetch(`${BASE_URL}api/nc-programs/by-sebanggo/${encodeURIComponent(sebanggo)}`),
