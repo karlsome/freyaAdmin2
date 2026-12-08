@@ -1058,3 +1058,53 @@
 .dash-goal__ring--clickable:hover:not(:disabled) { transform: scale(1.03); }
 .dash-goal__ring--clickable:disabled { cursor: default; }
 .dash-goal__ring--clickable:focus-visible { outline: 2px solid #a855f7; outline-offset: 4px; }
+
+/* Timeline: time that has not happened yet = an empty flask (glass, nothing in it yet) */
+.dash-timeline__seg--upcoming {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.12) 55%, rgba(148, 163, 184, 0.08));
+  box-shadow: inset 0 0 0 1.5px rgba(148, 163, 184, 0.45);
+  border-radius: 0 6px 6px 0;
+  cursor: default;
+}
+.dash-timeline__seg--upcoming:hover { filter: none; }
+.dark .dash-timeline__seg--upcoming {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.02) 55%, transparent);
+  box-shadow: inset 0 0 0 1.5px rgba(148, 163, 184, 0.30);
+}
+
+/* Timeline: the segment going on now fills like a charging battery (moving shine + glowing front edge) */
+.dash-timeline__seg--live {
+  position: relative;
+}
+.dash-timeline__seg--live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  transform: translateX(-100%);
+  animation: dash-timeline-charge 2.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.dash-timeline__seg--live::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 3px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 6px 2px rgba(255, 255, 255, 0.7);
+  animation: dash-timeline-edge 1.1s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+@keyframes dash-timeline-charge {
+  to { transform: translateX(100%); }
+}
+@keyframes dash-timeline-edge {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dash-timeline__seg--live::after,
+  .dash-timeline__seg--live::before { animation: none; }
+}

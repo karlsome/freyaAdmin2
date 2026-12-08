@@ -31,6 +31,35 @@ export function statusLabel(status, isJa) {
   return isJa ? theme.ja : theme.en;
 }
 
+/**
+ * Time that has not happened yet is "upcoming", not idle. The server now sends it that way; for an older server
+ * (idle / setup / off filled up to 19:00) split those segments at now and take the future part out of the uptime %.
+ * Returns { timeline, summary }.
+ */
+export function splitUpcomingTimeline(rawTimeline = [], rawSummary = null) {
+  const nowParts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date());
+  const nowMin = Number(nowParts.find((p) => p.type === "hour")?.value) * 60 + Number(nowParts.find((p) => p.type === "minute")?.value);
+  const hhmm = (min) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+  let futureIdleMin = 0;
+  const timeline = rawTimeline.flatMap((seg) => {
+    const fillable = seg.type === "idle" || seg.type === "setup" || seg.type === "off";
+    if (!fillable || !Number.isFinite(seg.startMin) || !Number.isFinite(seg.endMin) || seg.endMin <= nowMin) return [seg];
+    const futureStart = Math.max(seg.startMin, nowMin);
+    if (seg.type !== "off") futureIdleMin += seg.endMin - futureStart;
+    const future = { ...seg, type: "upcoming", live: false, startMin: futureStart, start: hhmm(futureStart), durationMin: seg.endMin - futureStart };
+    if (seg.startMin >= nowMin) return [future];
+    return [{ ...seg, endMin: nowMin, end: hhmm(nowMin), durationMin: nowMin - seg.startMin }, future];
+  });
+  const summary = rawSummary && futureIdleMin > 0
+    ? (() => {
+        const idleMin = Math.max(0, (rawSummary.idleMin || 0) - futureIdleMin);
+        const operating = (rawSummary.runningMin || 0) + idleMin + (rawSummary.setupMin || 0) + (rawSummary.stopCallMin || 0) + (rawSummary.maintenanceMin || 0);
+        return { ...rawSummary, idleMin, uptimePercent: operating > 0 ? Math.round(((rawSummary.runningMin || 0) / operating) * 100) : 0 };
+      })()
+    : rawSummary;
+  return { timeline, summary };
+}
+
 export function timelineLabel(type, isJa) {
   const theme = TIMELINE_THEME[type] || TIMELINE_THEME.off;
   return isJa ? theme.ja : theme.en;

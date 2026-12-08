@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { TIMELINE_THEME, effectiveStatus, formatNumber, timelineLabel } from "../twin/twinTheme";
+import { TIMELINE_THEME, effectiveStatus, formatNumber, splitUpcomingTimeline, timelineLabel } from "../twin/twinTheme";
 
 const SHIFT_START_MIN = 480;  // 08:00
 const SHIFT_END_MIN = 1140;   // 19:00
@@ -123,10 +123,12 @@ export default function TimelinePanel({ machines = [], selectedMachineId, onSele
           {filteredMachines.map((m) => {
             const st = effectiveStatus(m);
             const isSelected = selectedMachineId === m.id;
-            const segments = m.timeline && m.timeline.length > 0
-              ? m.timeline
+            // Time after now is "upcoming" (an empty flask), not idle; the segment going on now fills like a charging battery
+            const split = splitUpcomingTimeline(m.timeline || [], m.timelineSummary);
+            const segments = split.timeline.length > 0
+              ? split.timeline
               : [{ type: st === "running" ? "running" : st === "off" ? "off" : "idle", durationMin: TOTAL_SHIFT_MIN, label: st }];
-            const summary = m.timelineSummary;
+            const summary = split.summary;
             const pieces = m.pieces;
             const showPieces = pieces !== null && pieces !== undefined;
 
@@ -169,16 +171,22 @@ export default function TimelinePanel({ machines = [], selectedMachineId, onSele
                       if (dur <= 0) return null;
                       const widthPct = (dur / TOTAL_SHIFT_MIN) * 100;
                       const theme = TIMELINE_THEME[seg.type] || TIMELINE_THEME.off;
-                      const label = seg.sebanggo || seg.label || timelineLabel(seg.type, isJa);
-                      const tooltipText = `${timelineLabel(seg.type, isJa)}: ${seg.start}〜${seg.end} (${dur}${isJa ? "分" : "m"})${seg.sebanggo ? ` · 背番号: ${seg.sebanggo}` : ""}${seg.pieces ? ` · ${formatNumber(seg.pieces)}${isJa ? "個" : "pcs"}` : ""}${seg.worker ? ` · ${seg.worker}` : ""}`;
+                      const upcoming = seg.type === "upcoming";
+                      // Live = the segment going on now (server flag; an older server: the one right before "upcoming")
+                      // (only a running segment charges; an idle "now" stays still)
+                      const live = seg.type === "running" && (seg.live || segments[idx + 1]?.type === "upcoming");
+                      const label = upcoming ? "" : seg.sebanggo || seg.label || timelineLabel(seg.type, isJa);
+                      const tooltipText = upcoming
+                        ? `${timelineLabel(seg.type, isJa)}: ${seg.start}〜${seg.end}`
+                        : `${timelineLabel(seg.type, isJa)}${live ? (isJa ? "（進行中）" : " (now)") : ""}: ${seg.start}〜${seg.end} (${dur}${isJa ? "分" : "m"})${seg.sebanggo ? ` · 背番号: ${seg.sebanggo}` : ""}${seg.pieces ? ` · ${formatNumber(seg.pieces)}${isJa ? "個" : "pcs"}` : ""}${seg.worker ? ` · ${seg.worker}` : ""}`;
 
                       return (
                         <div
                           key={`${seg.type}-${idx}`}
-                          className={`dash-timeline__seg dash-timeline__seg--${seg.type}`}
+                          className={`dash-timeline__seg dash-timeline__seg--${seg.type} ${live ? "dash-timeline__seg--live" : ""}`}
                           style={{
                             width: `${widthPct}%`,
-                            background: theme.color,
+                            background: upcoming ? undefined : theme.color,
                           }}
                           title={tooltipText}
                           onMouseEnter={(e) => {
