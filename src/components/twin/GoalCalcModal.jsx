@@ -14,15 +14,20 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
   const hasPlan = planned.size > 0;
   const goalItems = data?.goalItems || [];
 
-  // What the plan put on each machine / pair (from each goal's planned machines)
+  // What the plan put on each machine / pair. Each planned item goes to ONE row: the row with the plan's first
+  // machine, else any row with one of its machines (the floor pair can differ from the planned pair).
+  const unitIds = units.map((u) => u.ids.map((id) => String(id).toUpperCase()));
+  const itemsByUnit = units.map(() => []);
+  goalItems.forEach((g) => (g.machines || []).forEach((m) => {
+    const eq = String(m.equipment).split(",").map((x) => x.trim().toUpperCase()).filter(Boolean);
+    let at = unitIds.findIndex((ids) => ids.includes(eq[0]));
+    if (at < 0) at = unitIds.findIndex((ids) => eq.some((id) => ids.includes(id)));
+    if (at >= 0) itemsByUnit[at].push({ serial: g.背番号, quantity: m.quantity });
+  }));
   const rows = units
-    .map((u) => {
-      const ids = u.ids.map((id) => String(id).toUpperCase());
-      const items = goalItems.flatMap((g) =>
-        (g.machines || [])
-          .filter((m) => String(m.equipment).split(",").map((x) => x.trim().toUpperCase()).some((id) => ids.includes(id)))
-          .map((m) => ({ serial: g.背番号, quantity: m.quantity }))
-      );
+    .map((u, index) => {
+      const ids = unitIds[index];
+      const items = itemsByUnit[index];
       const plannedTotal = items.reduce((s, x) => s + (x.quantity || 0), 0);
       return {
         ...u,
