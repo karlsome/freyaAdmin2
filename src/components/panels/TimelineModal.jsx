@@ -27,6 +27,8 @@ export default function TimelineModal({ open, onClose, machines = [], units = []
   if (!open) return null;
 
   const byId = Object.fromEntries((data?.machines || machines).map((m) => [m.id, m]));
+  // A–Z by machine name, numbers in order (OZNC02 before OZNC10)
+  const sorted = [...machines].sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true }));
   const unitOf = (id) => units.find((u) => u.ids.includes(id)) || { id, ids: [id], label: id, fullLabel: id, together: false, pieces: byId[id]?.pieces };
 
   const openMachine = (id) => {
@@ -80,7 +82,7 @@ export default function TimelineModal({ open, onClose, machines = [], units = []
     >
       {notice ? <p className="px-6 pt-3 text-xs text-[var(--status-danger)]">{notice}</p> : null}
       <div className="px-5 py-4" style={{ height: "min(72vh, 760px)" }}>
-        <TimelinePanel machines={machines} onSelectMachine={openMachine} onSegmentClick={onSegment} isJa={isJa} />
+        <TimelinePanel machines={sorted} onSelectMachine={openMachine} onSegmentClick={onSegment} isJa={isJa} />
       </div>
       {madeRow ? <MadeBreakdownModal row={madeRow} data={data} isJa={isJa} onClose={() => setMadeRow(null)} /> : null}
       {stop ? (
