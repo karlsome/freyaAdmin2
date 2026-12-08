@@ -1042,3 +1042,19 @@
   .floor2d__station.is-running .floor2d__light,
   .dash-alerts__row.is-alert .dash-alerts__icon { animation: none; }
 }
+
+/* Goal ring opens "how it is calculated" */
+.dash-goal__ring--clickable {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 9999px;
+  transition: transform 0.15s ease;
+}
+.dash-goal__ring--clickable:hover:not(:disabled) { transform: scale(1.03); }
+.dash-goal__ring--clickable:disabled { cursor: default; }
+.dash-goal__ring--clickable:focus-visible { outline: 2px solid #a855f7; outline-offset: 4px; }

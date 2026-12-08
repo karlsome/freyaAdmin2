@@ -291,7 +291,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
       case "alerts":
         return <AlertsPanel attention={attention} onSelect={setSelectedId} isJa={isJa} hasData={Boolean(data)} />;
       case "goal":
-        return <GoalPanel summary={summary} units={units} onSelect={setSelectedId} isJa={isJa} />;
+        return <GoalPanel summary={summary} units={units} onSelect={setSelectedId} onGoalClick={() => setGoalCalcOpen(true)} isJa={isJa} />;
       case "workers":
         return <WorkersPanel units={units} onSelect={setSelectedId} isJa={isJa} hasData={Boolean(data)} />;
       default:
