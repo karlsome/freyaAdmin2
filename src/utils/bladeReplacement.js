@@ -14,6 +14,8 @@
 //     originalComment?: "...",    // what the worker had typed
 //     machines?: ["OZNC04"] }     // tablet records: the machine(s) of a paired tablet that got the blade
 // Records without machines count for every machine in 設備.
+// Maintenance saved with no production run lives in submittedDB.maintenanceSubmitted (same shape,
+// no 品番); the tab reads it with $unionWith.
 
 // Japanese: 刃物交換 / 刃の交換 / 刃交換 / 刃の調整交換 / 刃の掃除、交換 / ブレード交換 / 刃物交 (typo)
 const JP_RE = /刃物?の?(?:調整|掃除)?[、・\s]*交換|刃物交|ブレード[、\s]*の?交換|チャンゲ\s*blade/i;
@@ -78,6 +80,8 @@ export function extractBladeEvents(doc) {
     partNo: doc["品番"] || "",
     backNo: doc["背番号"] || "",
     machineGroup: doc["設備"] || "",
+    // submittedDB.maintenanceSubmitted: saved on the tablet with no production run (no product)
+    maintenanceOnly: Boolean(doc.maintenanceOnly),
   };
 
   const found = [];

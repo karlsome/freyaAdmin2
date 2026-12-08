@@ -70,6 +70,16 @@ export default function BladeReplacementTab() {
             "Maintenance_Data.records": 1,
           },
         },
+        // Maintenance saved on the tablet with no production run (DCP "Save maintenance")
+        {
+          $unionWith: {
+            coll: "maintenanceSubmitted",
+            pipeline: [
+              { $match: { "Maintenance_Data.records.comment": { $regex: BLADE_PREFILTER_REGEX, $options: "i" } } },
+              { $project: { "工場": 1, "設備": 1, Date: 1, Worker_Name: 1, "Maintenance_Data.records": 1, maintenanceOnly: { $literal: true } } },
+            ],
+          },
+        },
       ],
     })
       .then((res) => { if (active) setDocs(Array.isArray(res) ? res : []); })
@@ -520,7 +530,9 @@ export default function BladeReplacementTab() {
                           )}
                         </td>
                         <td className="px-4 py-2.5 whitespace-nowrap text-[var(--text-primary)]">
-                          {e.partNo || "—"}
+                          {e.maintenanceOnly ? (
+                            <span className="text-[var(--text-muted)]">{L("No production run", "生産なし")}</span>
+                          ) : (e.partNo || "—")}
                           {e.backNo && <span className="block text-[10px] text-[var(--text-muted)]">{e.backNo}</span>}
                         </td>
                         <td className="px-4 py-2.5 whitespace-nowrap text-[var(--text-primary)]">{e.worker || "—"}</td>
