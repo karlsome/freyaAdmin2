@@ -26,6 +26,7 @@ import TimelinePanel from "../components/panels/TimelinePanel";
 import AlertsPanel from "../components/panels/AlertsPanel";
 import GoalPanel from "../components/panels/GoalPanel";
 import GoalCalcModal from "../components/twin/GoalCalcModal";
+import PiecesCalcModal from "../components/twin/PiecesCalcModal";
 import WorkersPanel from "../components/panels/WorkersPanel";
 import LegacyCardPanel, { LegacyDataLoader } from "../components/panels/LegacyCardPanel";
 import { attentionUnits, buildUnits } from "../components/panels/twinUnits";
@@ -100,6 +101,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
 
   const [selectedId, setSelectedId] = useState(null);
   const [goalCalcOpen, setGoalCalcOpen] = useState(false);
+  const [piecesCalcOpen, setPiecesCalcOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [camera, setCamera] = useState(null);
   const [pickerSlot, setPickerSlot] = useState(null);
@@ -358,6 +360,8 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             value={formatNumber(summary.pieces)}
             unit={isJa ? "個" : "pcs"}
             color="#3b82f6"
+            onClick={() => setPiecesCalcOpen(true)}
+            title={isJa ? "クリックで内訳を表示" : "Click to see how this is counted"}
           />
           <KpiCard
             icon="flag"
@@ -446,6 +450,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             ))}
           </div>
 
+          <PiecesCalcModal open={piecesCalcOpen} onClose={() => setPiecesCalcOpen(false)} total={summary.pieces} units={units} data={data} isJa={isJa} />
           <GoalCalcModal open={goalCalcOpen} onClose={() => setGoalCalcOpen(false)} summary={summary} units={units} data={data} isJa={isJa} />
           <MachineDrawer
             machine={isKensaSelected ? null : selected}

@@ -3,6 +3,7 @@ import ModalShell from "../ModalShell";
 import RecordDetailModal from "../RecordDetailModal";
 import { fetchRecordByKey } from "../../services/api";
 import { formatNumber } from "./twinTheme";
+import { unitMadeParts } from "./unitMade";
 
 /**
  * What one machine / pair "made" today, as the dashboard counts it:
@@ -17,16 +18,8 @@ export default function MadeBreakdownModal({ row, data, isJa, onClose }) {
   if (!row) return null;
 
   const byId = Object.fromEntries((data?.machines || []).map((m) => [m.id, m]));
-  const primary = byId[row.id];
-  const runs = (row.together ? primary?.pair?.completedRuns : primary?.completedRuns) || [];
-  const active = row.ids
-    .map((id) => ({ machine: id, run: byId[id]?.activeRun }))
-    .filter((a) => a.run && ((a.run.pieces || 0) > 0 || a.run.sebanggo));
-  const submittedPieces = runs.reduce((s, r) => s + (Number(r.pieces) || 0), 0);
-  const activePieces = active.reduce((s, a) => s + (Number(a.run.pieces) || 0), 0);
-  const total = Number(row.pieces) || 0;
-  // Machines with no submitted run and no live run yet are counted from today's cycles only
-  const other = Math.max(0, total - submittedPieces - activePieces);
+  // other = machines with no submitted run and no live run yet, counted from today's cycles only
+  const { runs, active, submitted: submittedPieces, live: activePieces, other, total } = unitMadeParts(row, byId);
   const short = (id) => String(id).replace(/^OZ/i, "");
 
   async function openRun(run) {
