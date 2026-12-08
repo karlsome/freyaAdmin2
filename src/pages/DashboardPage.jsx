@@ -27,6 +27,7 @@ import AlertsPanel from "../components/panels/AlertsPanel";
 import GoalPanel from "../components/panels/GoalPanel";
 import GoalCalcModal from "../components/twin/GoalCalcModal";
 import PiecesCalcModal from "../components/twin/PiecesCalcModal";
+import TimelineModal from "../components/panels/TimelineModal";
 import WorkersPanel from "../components/panels/WorkersPanel";
 import LegacyCardPanel, { LegacyDataLoader } from "../components/panels/LegacyCardPanel";
 import { attentionUnits, buildUnits } from "../components/panels/twinUnits";
@@ -102,6 +103,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
   const [selectedId, setSelectedId] = useState(null);
   const [goalCalcOpen, setGoalCalcOpen] = useState(false);
   const [piecesCalcOpen, setPiecesCalcOpen] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [camera, setCamera] = useState(null);
   const [pickerSlot, setPickerSlot] = useState(null);
@@ -353,6 +355,8 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             unit={`/ ${summary.total}`}
             color={STATUS_THEME.running.color}
             progress={summary.total ? (summary.running / summary.total) * 100 : 0}
+            onClick={() => setTimelineOpen(true)}
+            title={isJa ? "クリックで設備ごとのタイムラインを表示" : "Click for each machine's timeline"}
           />
           <KpiCard
             icon="inventory_2"
@@ -450,6 +454,18 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             ))}
           </div>
 
+          <TimelineModal
+            open={timelineOpen}
+            onClose={() => setTimelineOpen(false)}
+            machines={floorMachines}
+            running={summary.running}
+            total={summary.total}
+            factory={factory}
+            date={data?.productionDate}
+            selectedId={selectedId}
+            onSelectMachine={setSelectedId}
+            isJa={isJa}
+          />
           <PiecesCalcModal open={piecesCalcOpen} onClose={() => setPiecesCalcOpen(false)} total={summary.pieces} units={units} data={data} isJa={isJa} />
           <GoalCalcModal open={goalCalcOpen} onClose={() => setGoalCalcOpen(false)} summary={summary} units={units} data={data} isJa={isJa} />
           <MachineDrawer
