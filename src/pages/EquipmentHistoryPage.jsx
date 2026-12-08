@@ -23,6 +23,12 @@ import { useLanguage } from "../contexts/LanguageContext";
 import MasterTabNav from "../components/MasterTabNav";
 import DataTable from "../components/DataTable";
 import useEscapeClose from "../hooks/useEscapeClose";
+import BladeReplacementTab from "../components/equipment/BladeReplacementTab";
+
+const EQUIPMENT_TABS = [
+  { key: "maintenance", icon: "build_circle", label: "Maintenance", labelEn: "Maintenance", labelJa: "メンテナンス" },
+  { key: "blade", icon: "content_cut", label: "Blade replacement", labelEn: "Blade replacement", labelJa: "刃物交換" },
+];
 
 const PAGE_SIZE_OPTIONS = [25, 50, 100];
 
@@ -1581,6 +1587,15 @@ export default function EquipmentHistoryPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get("tab") === "blade" ? "blade" : "maintenance";
+
+  function handleTabChange(key) {
+    const newParams = new URLSearchParams(searchParams);
+    if (key === "maintenance") newParams.delete("tab");
+    else newParams.set("tab", key);
+    newParams.delete("eventId");
+    setSearchParams(newParams);
+  }
 
   // Load the viewing event from URL if it exists
   useEffect(() => {
@@ -1944,6 +1959,16 @@ export default function EquipmentHistoryPage() {
         className="mb-6"
       />
 
+      <MasterTabNav
+        tabs={EQUIPMENT_TABS}
+        activeTab={activeTab}
+        onChange={handleTabChange}
+      />
+
+      {activeTab === "blade" ? (
+        <BladeReplacementTab />
+      ) : (
+      <>
       {/* Filter bar */}
       <div className="freya-card mb-6 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm relative z-20">
         {dataError && (
@@ -2098,6 +2123,8 @@ export default function EquipmentHistoryPage() {
           onClose={() => setModalOpen(false)}
           onSubmit={handleModalSubmit}
         />
+      )}
+      </>
       )}
     </div>
   );
