@@ -21,6 +21,8 @@ export default function MadeBreakdownModal({ row, data, isJa, onClose }) {
   // other = machines with no submitted run and no live run yet, counted from today's cycles only
   const { runs, active, submitted: submittedPieces, live: activePieces, other, total } = unitMadeParts(row, byId);
   const short = (id) => String(id).replace(/^OZ/i, "");
+  const runsNg = runs.reduce((sum, r) => sum + (Number(r.ng) || 0), 0);
+  const liveCycles = active.reduce((sum, a) => sum + (Number(a.run.shots) || 0), 0);
 
   async function openRun(run) {
     setNotice("");
@@ -93,6 +95,15 @@ export default function MadeBreakdownModal({ row, data, isJa, onClose }) {
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot className="bg-[var(--surface-subtle)]">
+                    <tr className="font-semibold">
+                      <td className="px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]" colSpan={3}>
+                        {isJa ? `合計（${runs.length}件）` : `Total (${runs.length} runs)`}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono freya-tabular font-bold text-emerald-600 dark:text-emerald-400">{formatNumber(submittedPieces)}</td>
+                      <td className={`px-3 py-2 text-right font-mono freya-tabular font-bold ${runsNg ? "text-red-600 dark:text-red-400" : "text-[var(--text-muted)]"}`}>{formatNumber(runsNg)}</td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             )}
@@ -135,6 +146,15 @@ export default function MadeBreakdownModal({ row, data, isJa, onClose }) {
                       </tr>
                     )}
                   </tbody>
+                  <tfoot className="bg-[var(--surface-subtle)]">
+                    <tr className="font-semibold">
+                      <td className="px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]" colSpan={4}>
+                        {isJa ? "合計" : "Total"}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono freya-tabular font-bold text-[var(--text-secondary)]">{formatNumber(liveCycles)}</td>
+                      <td className="px-3 py-2 text-right font-mono freya-tabular font-bold text-amber-600 dark:text-amber-400">{formatNumber(activePieces + other)}</td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             )}
