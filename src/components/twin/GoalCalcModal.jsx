@@ -1,6 +1,8 @@
 import { useState } from "react";
 import ModalShell from "../ModalShell";
+import RecordDetailModal from "../RecordDetailModal";
 import MadeBreakdownModal from "./MadeBreakdownModal";
+import { fetchRecordByKey } from "../../services/api";
 import { formatNumber } from "./twinTheme";
 
 /**
@@ -12,6 +14,9 @@ import { formatNumber } from "./twinTheme";
  */
 export default function GoalCalcModal({ open, onClose, summary, units = [], data, isJa }) {
   const [madeRow, setMadeRow] = useState(null);
+  const [runPick, setRunPick] = useState(null); // { serial, runs } when a part was submitted in more than one run
+  const [record, setRecord] = useState(null);
+  const [notice, setNotice] = useState("");
   if (!open) return null;
   const planned = new Set((data?.plannedMachines || []).map((x) => String(x).toUpperCase()));
   const hasPlan = planned.size > 0;
@@ -43,6 +48,7 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
   // Made per 背番号 (whole factory, a pair's submitted runs once): submitted pressDB pieces + the run in progress now
   const byId = Object.fromEntries((data?.machines || []).map((m) => [m.id, m]));
   const madeBySerial = new Map(); // serial -> { submitted, live }
+  const runsBySerial = new Map(); // serial -> submitted pressDB runs (for the record modal)
   const runningSerials = new Set();
   const addMade = (serial, key, n) => {
     if (!serial) return;
@@ -52,7 +58,10 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
   };
   units.forEach((u) => {
     const primary = byId[u.id];
-    ((u.together ? primary?.pair?.completedRuns : primary?.completedRuns) || []).forEach((r) => addMade(r.sebanggo, "submitted", r.pieces));
+    ((u.together ? primary?.pair?.completedRuns : primary?.completedRuns) || []).forEach((r) => {
+      addMade(r.sebanggo, "submitted", r.pieces);
+      if (r.sebanggo) runsBySerial.set(r.sebanggo, [...(runsBySerial.get(r.sebanggo) || []), { ...r, machine: u.label }]);
+    });
     u.ids.forEach((id) => {
       const a = byId[id]?.activeRun;
       if (!a?.sebanggo) return;
@@ -94,6 +103,21 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
   const th = "px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] whitespace-nowrap";
   const td = "border-t border-[var(--border)] px-3 py-2.5";
 
+  // Green chip -> the submitted pressDB record (several runs of the part: pick one first)
+  async function openRun(run) {
+    setNotice("");
+    const rec = await fetchRecordByKey("Press", { 工場: data?.factory, Date: data?.productionDate, Time_start: run.start, 品番: run.hinban });
+    if (rec) {
+      setRunPick(null);
+      setRecord(rec);
+    } else setNotice(isJa ? `${run.sebanggo} の提出記録が見つかりません` : `Could not find the submitted record for ${run.sebanggo}`);
+  }
+  function openSerial(serial) {
+    const runs = runsBySerial.get(serial) || [];
+    if (runs.length === 1) openRun(runs[0]);
+    else if (runs.length > 1) setRunPick({ serial, runs });
+  }
+
   const planChips = (r) =>
     r.items.length ? (
       <div className="flex flex-wrap gap-1">
@@ -104,13 +128,17 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
           const tip = isJa
             ? `${item.serial}：計画 ${formatNumber(item.quantity)} / 実績 ${formatNumber(item.made)}（提出済み ${formatNumber(item.submitted)}・生産中 ${formatNumber(item.live)}）`
             : `${item.serial}: planned ${formatNumber(item.quantity)} / made ${formatNumber(item.made)} (submitted ${formatNumber(item.submitted)}, in progress ${formatNumber(item.live)})`;
+          const hasRecord = (runsBySerial.get(item.serial) || []).length > 0;
+          const Tag = hasRecord ? "button" : "span";
           return (
-            <span
+            <Tag
               key={`${item.serial}-${i}`}
-              title={tip}
+              type={hasRecord ? "button" : undefined}
+              onClick={hasRecord ? () => openSerial(item.serial) : undefined}
+              title={hasRecord ? `${tip}${isJa ? " — クリックで提出記録を表示" : " — click for the submitted record"}` : tip}
               className={`goal-chip relative overflow-hidden rounded-[4px] border px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)] ${
                 started ? "border-emerald-500/50 bg-emerald-500/5" : "border-[var(--freya-blue)]/25 bg-[var(--freya-blue)]/5"
-              }`}
+              } ${hasRecord ? "cursor-pointer hover:border-emerald-600 hover:shadow-sm" : ""}`}
             >
               {started && (
                 <span
@@ -124,7 +152,7 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
                 <span className={`font-semibold ${started ? "text-emerald-700 dark:text-emerald-300" : "text-[var(--freya-blue)]"}`}>{formatNumber(item.quantity)}</span>
                 {done && <span className="material-symbols-outlined align-[-2px] ml-0.5 text-emerald-700 dark:text-emerald-300" style={{ fontSize: 12 }}>check</span>}
               </span>
-            </span>
+            </Tag>
           );
         })}
         {r.items.length > 1 ? (
@@ -231,6 +259,8 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
           </p>
         )}
 
+        {notice && !runPick ? <p className="text-xs text-[var(--status-danger)]">{notice}</p> : null}
+
         {leftRows.length > 0 && (
           <div>
             <p className="mb-1.5 text-[12px] font-semibold text-[var(--text-secondary)]">
@@ -247,6 +277,36 @@ export default function GoalCalcModal({ open, onClose, summary, units = [], data
         )}
       </div>
       {madeRow ? <MadeBreakdownModal row={madeRow} data={data} isJa={isJa} onClose={() => setMadeRow(null)} /> : null}
+      {runPick ? (
+        <ModalShell
+          open
+          onClose={() => setRunPick(null)}
+          zIndex="z-[60]"
+          maxWidth="max-w-md"
+          eyebrow={isJa ? "提出記録" : "Submitted records"}
+          title={isJa ? `${runPick.serial}：${runPick.runs.length}件の提出` : `${runPick.serial}: ${runPick.runs.length} submitted runs`}
+          subtitle={isJa ? "表示する記録を選んでください" : "Pick the record to open"}
+        >
+          <ul className="p-3 space-y-1">
+            {runPick.runs.map((run, i) => (
+              <li key={`${run.start}-${i}`}>
+                <button
+                  type="button"
+                  onClick={() => openRun(run)}
+                  className="w-full flex items-center justify-between gap-3 rounded-[6px] px-3 py-2 text-left text-[13px] hover:bg-emerald-500/10"
+                >
+                  <span className="text-[var(--text-primary)]">
+                    <span className="font-semibold">{run.machine}</span> · {run.start}–{run.end}{run.worker ? ` · ${run.worker}` : ""}
+                  </span>
+                  <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">{formatNumber(run.pieces || 0)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {notice ? <p className="px-6 pb-3 text-xs text-[var(--status-danger)]">{notice}</p> : null}
+        </ModalShell>
+      ) : null}
+      {record ? <RecordDetailModal record={record} processName="Press" zIndex="z-[70]" onClose={() => setRecord(null)} /> : null}
     </ModalShell>
   );
 }
