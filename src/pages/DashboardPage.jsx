@@ -25,6 +25,7 @@ import MachineBoardPanel from "../components/panels/MachineBoardPanel";
 import TimelinePanel from "../components/panels/TimelinePanel";
 import AlertsPanel from "../components/panels/AlertsPanel";
 import GoalPanel from "../components/panels/GoalPanel";
+import GoalCalcModal from "../components/twin/GoalCalcModal";
 import WorkersPanel from "../components/panels/WorkersPanel";
 import LegacyCardPanel, { LegacyDataLoader } from "../components/panels/LegacyCardPanel";
 import { attentionUnits, buildUnits } from "../components/panels/twinUnits";
@@ -46,9 +47,16 @@ function useIsDarkMode() {
   return isDark;
 }
 
-function KpiCard({ icon, label, value, unit, color, progress, title }) {
+function KpiCard({ icon, label, value, unit, color, progress, title, onClick }) {
+  const Tag = onClick ? "button" : "div";
   return (
-    <div className="twin-kpi" style={{ "--kpi-color": color }} title={title}>
+    <Tag
+      type={onClick ? "button" : undefined}
+      onClick={onClick}
+      className={`twin-kpi ${onClick ? "twin-kpi--clickable" : ""}`}
+      style={{ "--kpi-color": color }}
+      title={title}
+    >
       <div className="twin-kpi__icon">
         <span className="material-symbols-outlined">{icon}</span>
       </div>
@@ -64,7 +72,7 @@ function KpiCard({ icon, label, value, unit, color, progress, title }) {
           <span style={{ width: `${Math.min(100, Math.max(0, progress))}%` }} />
         </div>
       )}
-    </div>
+    </Tag>
   );
 }
 
@@ -91,6 +99,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
   const { modalRecord, modalProcess, openRecord, closeRecord } = useRecordModal();
 
   const [selectedId, setSelectedId] = useState(null);
+  const [goalCalcOpen, setGoalCalcOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [camera, setCamera] = useState(null);
   const [pickerSlot, setPickerSlot] = useState(null);
@@ -357,6 +366,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             unit={summary.goalPct === null ? "" : `% (${formatNumber(summary.goal)})`}
             color="#a855f7"
             progress={summary.goalPct ?? 0}
+            onClick={() => setGoalCalcOpen(true)}
             title={
               summary.goalPlanned
                 ? isJa
@@ -436,6 +446,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             ))}
           </div>
 
+          <GoalCalcModal open={goalCalcOpen} onClose={() => setGoalCalcOpen(false)} summary={summary} units={units} data={data} isJa={isJa} />
           <MachineDrawer
             machine={isKensaSelected ? null : selected}
             partner={selectedPartner}

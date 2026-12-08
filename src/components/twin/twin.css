@@ -2532,3 +2532,20 @@ html:not(.dark) .twin-edit-toast {
 .twin-defects__history li span { opacity: 0.6; font-variant-numeric: tabular-nums; }
 .twin-defects--flat { border: 0; background: transparent; color: var(--text-primary); }
 .twin-defects--flat.twin-defects--alert { background: rgba(220, 38, 38, 0.06); }
+
+/* Clickable KPI (Goal today -> how it was calculated) */
+.twin-kpi--clickable {
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.twin-kpi--clickable:hover {
+  border-color: var(--kpi-color, #a855f7);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+.twin-kpi--clickable:focus-visible {
+  outline: 2px solid var(--kpi-color, #a855f7);
+  outline-offset: 2px;
+}
