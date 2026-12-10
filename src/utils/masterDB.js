@@ -9,6 +9,7 @@ export const MASTER_TABS = [
   { key: "processDB", label: "工程 DB (Process)", labelJa: "工程 DB", labelEn: "Process DB", description: "Process master records", descriptionJa: "工程マスターレコード", ready: true },
   { key: "bomDB", label: "BOM DB", labelJa: "BOM DB", labelEn: "BOM DB", description: "Bill of materials builder", descriptionJa: "部品構成表 (BOM)", ready: true },
   { key: "pceFiles", label: "pce ファイル", labelJa: "pce ファイル", labelEn: "PCE Files", description: "PCE file upload utility", descriptionJa: "PCEファイルアップロード管理", ready: true },
+  { key: "miniPC", label: "miniPC", labelJa: "miniPC", labelEn: "miniPC", description: "Scripts on the factory miniPCs: upload, deploy, update log", descriptionJa: "工場miniPCのスクリプト: アップロード・配布・更新履歴", ready: true },
 ];
 
 export const MASTER_PAGE_SIZE_OPTIONS = [10, 25, 50, 100];

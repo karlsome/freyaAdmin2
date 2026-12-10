@@ -53,6 +53,7 @@ const FactoryDBWorkspace = lazy(() => import("../components/FactoryDBWorkspace")
 const SetsubiDBWorkspace = lazy(() => import("../components/SetsubiDBWorkspace"));
 const BladesWorkspace = lazy(() => import("../components/BladesWorkspace"));
 const PceFilesWorkspace = lazy(() => import("../components/PceFilesWorkspace"));
+const MiniPCWorkspace = lazy(() => import("../components/MiniPCWorkspace"));
 const BomWorkspace = lazy(() => import("../components/BomWorkspace"));
 
 function FlashBanner({ flash, onClose, isJa }) {
@@ -152,7 +153,8 @@ export default function MasterDBPage() {
   const isSetsubiTab = activeTab === "setsubiDB";
   const isPceFilesTab = activeTab === "pceFiles";
   const isBomDBTab = activeTab === "bomDB";
-  const isSpecialTab = isProductPDFTab || isMaterialPDFTab || isFuryoKanriTab || isFactoryTab || isSetsubiTab || isPceFilesTab || isBomDBTab;
+  const isMiniPCTab = activeTab === "miniPC";
+  const isSpecialTab = isProductPDFTab || isMaterialPDFTab || isFuryoKanriTab || isFactoryTab || isSetsubiTab || isPceFilesTab || isBomDBTab || isMiniPCTab;
   const fieldDefinitions = buildMasterFieldDefinitions(schemaFields, records, activeTab);
   const baseColumns = getMasterTableColumns(records, schemaFields, activeTab);
   // 内装品 DB: computed "pce" column right after 背番号 (True = an active NC program exists for the item)
@@ -800,6 +802,8 @@ export default function MasterDBPage() {
             <FactoryDBWorkspace refreshToken={refreshNonce} onFlash={setFlash} />
           ) : isPceFilesTab ? (
             <PceFilesWorkspace onFlash={setFlash} />
+          ) : isMiniPCTab ? (
+            <MiniPCWorkspace onFlash={setFlash} />
           ) : isBomDBTab ? (
             <BomWorkspace
               initialSearch={searchFromUrl || ""}
