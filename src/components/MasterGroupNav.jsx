@@ -44,20 +44,19 @@ export default function MasterGroupNav({ tabs = [], groups = [], activeTab, onSe
               aria-selected={active}
               onClick={() => openGroup(section)}
               className={[
-                "inline-flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-semibold transition-colors duration-150",
+                "inline-flex items-center whitespace-nowrap rounded-full px-4 py-1.5 text-sm font-semibold transition-colors duration-150",
                 active
                   ? "bg-[var(--text-primary)] text-[var(--surface)]"
                   : "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]",
               ].join(" ")}
             >
               {isJa ? section.group.labelJa : section.group.labelEn}
-              <span className={`text-xs font-bold ${active ? "opacity-60" : "opacity-50"}`}>{section.items.length}</span>
             </button>
           );
         })}
       </div>
 
-      <div role="tablist" aria-label={isJa ? "マスターデータ" : "Master data"} className="mt-3 flex gap-6 overflow-x-auto border-b border-[var(--border)]">
+      <div role="tablist" aria-label={isJa ? "マスターデータ" : "Master data"} className="mt-3 flex flex-wrap gap-x-6 border-b border-[var(--border)]">
         {current.items.map((tab) => {
           const active = tab.key === activeTab;
           const isDisabled = !usable(tab);
