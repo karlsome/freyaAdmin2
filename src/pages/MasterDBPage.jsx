@@ -15,7 +15,7 @@ import MasterRecordModal from "../components/MasterRecordModal";
 import MasterProductEditModal from "../components/MasterProductEditModal";
 import MasterStatsStrip from "../components/MasterStatsStrip";
 import MasterTable from "../components/MasterTable";
-import MasterTabNav from "../components/MasterTabNav";
+import MasterSideNav from "../components/MasterSideNav";
 import { fetchNcProgramCounts } from "../services/ncApi";
 import { fetchScnaNcProgramCounts } from "../services/scnaApi";
 import {
@@ -776,7 +776,9 @@ export default function MasterDBPage() {
 
       <FlashBanner flash={flash} onClose={() => setFlash(null)} isJa={isJa} />
 
-      <MasterTabNav tabs={MASTER_TABS} groups={MASTER_TAB_GROUPS} variant="grouped" activeTab={activeTab} onSelect={handleTabSelect} />
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+      <MasterSideNav tabs={MASTER_TABS} groups={MASTER_TAB_GROUPS} activeTab={activeTab} onSelect={handleTabSelect} />
+      <div className="min-w-0 flex-1 space-y-6">
 
       {!isSpecialTab && batchPreparing && (
         <div className="mb-4 inline-flex items-center gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] shadow-xs">
@@ -924,6 +926,9 @@ export default function MasterDBPage() {
           />
         )
       )}
+
+      </div>
+      </div>
 
       {!isSpecialTab && batchModalOpen && (
         <MasterBatchEditModal
