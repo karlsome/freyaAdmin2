@@ -1,15 +1,23 @@
 export const MASTER_TABS = [
-  { key: "masterDB", label: "内装品 DB", labelJa: "内装品 DB", labelEn: "Interior Products DB", description: "Interior product records", descriptionJa: "内装品製品レコード", ready: true },
-  { key: "materialDB", label: "材料 DB", labelJa: "材料 DB", labelEn: "Materials DB", description: "Material master records", descriptionJa: "材料マスターレコード", ready: true },
-  { key: "productPDFs", label: "梱包 / 検査基準 / 3点照合", labelJa: "梱包 / 検査基準 / 3点照合", labelEn: "Packaging / Inspection / 3-Point Check", description: "Product PDF library", descriptionJa: "製品PDFライブラリ", ready: true },
-  { key: "materialPDFs", label: "作業条件表 (PSA)", labelJa: "作業条件表 (PSA)", labelEn: "Work Conditions (PSA)", description: "Material PDF library", descriptionJa: "材料PDFライブラリ", ready: true },
-  { key: "furyoKanri", label: "不良管理", labelJa: "不良管理", labelEn: "Defect Management", description: "Defect definition management", descriptionJa: "不良項目の定義と管理", ready: true },
-  { key: "factoryDB", label: "工場", labelJa: "工場", labelEn: "Factories", description: "Factory master list", descriptionJa: "工場マスター一覧", ready: true },
-  { key: "setsubiDB", label: "設備", labelJa: "設備", labelEn: "Equipment", description: "Equipment by factory", descriptionJa: "工場別設備一覧", ready: true },
-  { key: "processDB", label: "工程 DB (Process)", labelJa: "工程 DB", labelEn: "Process DB", description: "Process master records", descriptionJa: "工程マスターレコード", ready: true },
-  { key: "bomDB", label: "BOM DB", labelJa: "BOM DB", labelEn: "BOM DB", description: "Bill of materials builder", descriptionJa: "部品構成表 (BOM)", ready: true },
-  { key: "pceFiles", label: "pce ファイル", labelJa: "pce ファイル", labelEn: "PCE Files", description: "PCE file upload utility", descriptionJa: "PCEファイルアップロード管理", ready: true },
-  { key: "miniPC", label: "miniPC", labelJa: "miniPC", labelEn: "miniPC", description: "Scripts on the factory miniPCs: upload, deploy, update log", descriptionJa: "工場miniPCのスクリプト: アップロード・配布・更新履歴", ready: true },
+  { key: "masterDB", group: "products", icon: "inventory_2", label: "内装品 DB", labelJa: "内装品 DB", labelEn: "Interior Products DB", description: "Interior product records", descriptionJa: "内装品製品レコード", ready: true },
+  { key: "materialDB", group: "products", icon: "layers", label: "材料 DB", labelJa: "材料 DB", labelEn: "Materials DB", description: "Material master records", descriptionJa: "材料マスターレコード", ready: true },
+  { key: "productPDFs", group: "documents", icon: "fact_check", label: "梱包 / 検査基準 / 3点照合", labelJa: "梱包 / 検査基準 / 3点照合", labelEn: "Packaging / Inspection / 3-Point Check", description: "Product PDF library", descriptionJa: "製品PDFライブラリ", ready: true },
+  { key: "materialPDFs", group: "documents", icon: "description", label: "作業条件表 (PSA)", labelJa: "作業条件表 (PSA)", labelEn: "Work Conditions (PSA)", description: "Material PDF library", descriptionJa: "材料PDFライブラリ", ready: true },
+  { key: "furyoKanri", group: "quality", icon: "report", label: "不良管理", labelJa: "不良管理", labelEn: "Defect Management", description: "Defect definition management", descriptionJa: "不良項目の定義と管理", ready: true },
+  { key: "factoryDB", group: "factory", icon: "factory", label: "工場", labelJa: "工場", labelEn: "Factories", description: "Factory master list", descriptionJa: "工場マスター一覧", ready: true },
+  { key: "setsubiDB", group: "factory", icon: "precision_manufacturing", label: "設備", labelJa: "設備", labelEn: "Equipment", description: "Equipment by factory", descriptionJa: "工場別設備一覧", ready: true },
+  { key: "processDB", group: "factory", icon: "route", label: "工程 DB (Process)", labelJa: "工程 DB", labelEn: "Process DB", description: "Process master records", descriptionJa: "工程マスターレコード", ready: true },
+  { key: "bomDB", group: "products", icon: "account_tree", label: "BOM DB", labelJa: "BOM DB", labelEn: "BOM DB", description: "Bill of materials builder", descriptionJa: "部品構成表 (BOM)", ready: true },
+  { key: "pceFiles", group: "documents", icon: "draft", label: "pce ファイル", labelJa: "pce ファイル", labelEn: "PCE Files", description: "PCE file upload utility", descriptionJa: "PCEファイルアップロード管理", ready: true },
+  { key: "miniPC", group: "factory", icon: "memory", label: "miniPC", labelJa: "miniPC", labelEn: "miniPC", description: "Scripts on the factory miniPCs: upload, deploy, update log", descriptionJa: "工場miniPCのスクリプト: アップロード・配布・更新履歴", ready: true },
+];
+
+// Groups for the master DB tab bar (order = display order).
+export const MASTER_TAB_GROUPS = [
+  { key: "products", labelJa: "製品・材料", labelEn: "Products" },
+  { key: "documents", labelJa: "書類・ファイル", labelEn: "Documents" },
+  { key: "quality", labelJa: "品質", labelEn: "Quality" },
+  { key: "factory", labelJa: "工場・設備", labelEn: "Factory" },
 ];
 
 export const MASTER_PAGE_SIZE_OPTIONS = [10, 25, 50, 100];

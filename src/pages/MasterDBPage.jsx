@@ -33,6 +33,7 @@ import {
 } from "../services/api";
 import {
   MASTER_TABS,
+  MASTER_TAB_GROUPS,
   buildMasterAdvancedQuery,
   buildMasterFieldDefinitions,
   buildSearchFields,
@@ -775,7 +776,7 @@ export default function MasterDBPage() {
 
       <FlashBanner flash={flash} onClose={() => setFlash(null)} isJa={isJa} />
 
-      <MasterTabNav tabs={MASTER_TABS} activeTab={activeTab} onSelect={handleTabSelect} />
+      <MasterTabNav tabs={MASTER_TABS} groups={MASTER_TAB_GROUPS} variant="grouped" activeTab={activeTab} onSelect={handleTabSelect} />
 
       {!isSpecialTab && batchPreparing && (
         <div className="mb-4 inline-flex items-center gap-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] shadow-xs">
