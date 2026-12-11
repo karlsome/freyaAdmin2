@@ -8,7 +8,7 @@ export const MASTER_TABS = [
   { key: "processDB", group: "factory", icon: "route", label: "工程 DB (Process)", labelJa: "工程 DB", labelEn: "Process DB", description: "Process master records", descriptionJa: "工程マスターレコード", ready: true },
   { key: "bomDB", group: "products", icon: "account_tree", label: "BOM DB", labelJa: "BOM DB", labelEn: "BOM DB", description: "Bill of materials builder", descriptionJa: "部品構成表 (BOM)", ready: true },
   { key: "furyoKanri", group: "products", icon: "report", label: "不良管理", labelJa: "不良管理", labelEn: "Defect Management", description: "Defect definition management", descriptionJa: "不良項目の定義と管理", ready: true },
-  { key: "pceFiles", group: "documents", icon: "draft", label: "pce ファイル", labelJa: "pce ファイル", labelEn: "PCE Files", description: "PCE file upload utility", descriptionJa: "PCEファイルアップロード管理", ready: true },
+  { key: "pceFiles", group: "factory", icon: "draft", label: "pce ファイル", labelJa: "pce ファイル", labelEn: "PCE Files", description: "PCE file upload utility", descriptionJa: "PCEファイルアップロード管理", ready: true },
   { key: "miniPC", group: "factory", icon: "memory", label: "miniPC", labelJa: "miniPC", labelEn: "miniPC", description: "Scripts on the factory miniPCs: upload, deploy, update log", descriptionJa: "工場miniPCのスクリプト: アップロード・配布・更新履歴", ready: true },
 ];
 
