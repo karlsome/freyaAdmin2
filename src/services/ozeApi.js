@@ -26,6 +26,13 @@ export async function fetchOzeBoxesByRun(runId) {
 export async function fetchOzePendingSai(factory = "小瀬") {
   return (await getJson(`api/oze-kensa/pending-sai?${new URLSearchParams({ factory })}`, "Failed to list boxes")) || [];
 }
+// Void trace (labels voided on the tablets with a leader scan): every try, newest first, max 500.
+// { factory, boxId, action: void | refused | alreadyVoided | unvoid, from, to (ISO) }
+export async function fetchOzeVoidLog(params = {}) {
+  const q = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => { if (v) q.set(k, v); });
+  return (await getJson(`api/oze-boxes/void-log?${q}`, "Failed to load the void log")) || [];
+}
 export async function fetchKensaRecordById(id) {
   const list = await query("submittedDB", "kensaDB", { _id: id }, { limit: 1 });
   return Array.isArray(list) ? list[0] || null : null;

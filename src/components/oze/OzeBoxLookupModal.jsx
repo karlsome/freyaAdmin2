@@ -9,6 +9,7 @@ import {
   fetchOzePendingSai,
   fetchKensaRecordById,
   fetchPressRecordByRun,
+  fetchOzeVoidLog,
 } from "../../services/ozeApi";
 
 // 小瀬 box traceability: scan / type a box ID (or the whole label QR "品番,qty,boxId") and see what happened to the
@@ -40,7 +41,37 @@ const STATUS = {
   done: { ja: "検査済", en: "Inspected", cls: "border-emerald-500/50 text-emerald-500" },
   spare: { ja: "予備", en: "Spare", cls: "border-sky-500/50 text-sky-500" },
   inspected: { ja: "検査済", en: "Inspected", cls: "border-emerald-500/50 text-emerald-500" },
+  hold: { ja: "保留品", en: "On hold", cls: "border-orange-500/50 text-orange-500" },
+  voided: { ja: "無効", en: "Voided", cls: "border-[var(--semantic-error)]/50 text-[var(--semantic-error)]" },
 };
+// = REASONS in Kurachi "oze void label.js"
+const VOID_REASONS = {
+  accidental: { ja: "誤って印刷", en: "Accidental print" },
+  wrongButton: { ja: "ボタンの押し間違い", en: "Pressed the wrong button" },
+  double: { ja: "二重印刷", en: "Printed twice" },
+  tooMany: { ja: "箱より多く印刷", en: "More labels than boxes" },
+  wrongQty: { ja: "数量間違い", en: "Wrong count" },
+  wrongItem: { ja: "品番・背番号間違い", en: "Wrong item" },
+  test: { ja: "テスト印刷", en: "Test print" },
+  other: { ja: "その他", en: "Other" },
+};
+const voidReason = (id, note, isJa) => {
+  const r = VOID_REASONS[id];
+  const t = r ? (isJa ? r.ja : r.en) : id || "—";
+  return note ? `${t} (${note})` : t;
+};
+const VOID_ACTIONS = {
+  void: { ja: "無効にした", en: "Voided", cls: "text-[var(--semantic-error)]" },
+  refused: { ja: "拒否（リーダー以外）", en: "Refused (no leader)", cls: "text-amber-500" },
+  alreadyVoided: { ja: "無効済みを再スキャン", en: "Already voided", cls: "text-[var(--text-secondary)]" },
+  unvoid: { ja: "無効を取消", en: "Void undone", cls: "text-sky-500" },
+};
+const REFUSE_TEXT = {
+  "leader scan required": { ja: "リーダーのスキャンなし", en: "No leader scan" },
+  "not a leader": { ja: "リーダーではない", en: "Not a leader" },
+  "leader not found": { ja: "ユーザーが見つからない", en: "User not found" },
+};
+const daysAgoIso = (n) => new Date(Date.now() - n * 86400000).toISOString();
 const KIND = {
   inline: { ja: "インライン", en: "Inline" },
   solo: { ja: "単独", en: "Solo" },
@@ -81,6 +112,29 @@ function BoxLink({ id, onOpen }) {
 
 function StageCard({ stage, isJa, onOpenBox, onOpenRecord, busy }) {
   const p = stage.process;
+  if (p === "void" || p === "unvoid") {
+    return (
+      <li className="relative pl-6">
+        <span className="absolute -left-3 top-2 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)]">
+          <span className="material-symbols-outlined text-[var(--text-muted)]" style={{ fontSize: 14 }}>{p === "void" ? "block" : "undo"}</span>
+        </span>
+        <div className={`rounded-[8px] border p-3 ${p === "void" ? "border-[var(--semantic-error)]/40" : "border-[var(--border)]"} bg-[var(--surface)]`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`text-sm font-semibold ${p === "void" ? "text-[var(--semantic-error)]" : "text-[var(--text-primary)]"}`}>
+              {p === "void" ? (isJa ? "ラベル無効" : "Label voided") : (isJa ? "無効を取消" : "Void undone")}
+            </span>
+            <span className="ml-auto text-[11px] text-[var(--text-muted)]">{fmtTime(stage.at)}</span>
+          </div>
+          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+            <Field label={isJa ? "担当" : "By"}>{stage.worker || "—"}</Field>
+            {p === "void" && <Field label={isJa ? "承認リーダー" : "Leader"}>{stage.leaderName || stage.leader || "—"}</Field>}
+            {p === "void" && <Field label={isJa ? "理由" : "Reason"}>{voidReason(stage.reason, stage.note, isJa)}</Field>}
+            {p === "void" && <Field label={isJa ? "端末" : "Device"}>{stage.device || "—"}</Field>}
+          </dl>
+        </div>
+      </li>
+    );
+  }
   const icon = p === "press" ? "precision_manufacturing" : p === "stock" ? "inventory" : p === "saiKensa" ? "fact_check" : "search";
   const title =
     p === "press" ? (isJa ? "生産（ラベル印刷）" : "Made (label printed)")
@@ -198,6 +252,56 @@ function BoxTable({ boxes, isJa, onOpen }) {
   );
 }
 
+function VoidLogTable({ rows, isJa, onOpen }) {
+  if (!rows.length) return <p className="text-sm text-[var(--text-muted)]">{isJa ? "この期間に無効ラベルの記録はありません。" : "No void records in this period."}</p>;
+  return (
+    <div className="overflow-x-auto rounded-[8px] border border-[var(--border)]">
+      <table className="w-full text-xs">
+        <thead className="border-b border-[var(--border)] bg-[var(--surface-raised)] text-[11px] uppercase text-[var(--text-muted)]">
+          <tr>
+            <th className="px-3 py-2 text-left">{isJa ? "日時" : "When"}</th>
+            <th className="px-3 py-2 text-left">{isJa ? "操作" : "Action"}</th>
+            <th className="px-3 py-2 text-left">{isJa ? "ボックスID" : "Box ID"}</th>
+            <th className="px-3 py-2 text-right">{isJa ? "数量" : "Qty"}</th>
+            <th className="px-3 py-2 text-left">{isJa ? "担当" : "By"}</th>
+            <th className="px-3 py-2 text-left">{isJa ? "承認リーダー" : "Leader"}</th>
+            <th className="px-3 py-2 text-left">{isJa ? "理由" : "Reason"}</th>
+            <th className="px-3 py-2 text-left">{isJa ? "端末" : "Device"}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const a = VOID_ACTIONS[r.action] || { ja: r.action, en: r.action, cls: "" };
+            const refused = r.action === "refused" ? REFUSE_TEXT[r.error] : null;
+            return (
+              <tr key={r._id || `${r.at}-${r.boxId}`} className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-hover)]">
+                <td className="px-3 py-2 font-mono whitespace-nowrap">{fmtTime(r.at)}</td>
+                <td className={`px-3 py-2 font-semibold ${a.cls}`}>
+                  {isJa ? a.ja : a.en}
+                  {r.action === "refused" && (
+                    <span className="block font-normal text-[var(--text-muted)]">
+                      {refused ? (isJa ? refused.ja : refused.en) : r.error}{r.leaderCode ? ` · ${r.leaderCode}` : ""}
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  {r.boxId ? <BoxLink id={r.boxId} onOpen={onOpen} /> : "—"}
+                  {r["背番号"] && <span className="block text-[var(--text-muted)]">{r["背番号"]}</span>}
+                </td>
+                <td className="px-3 py-2 text-right font-mono">{fmtNum(r.qtyLabel)}</td>
+                <td className="px-3 py-2">{r.by || "—"}</td>
+                <td className="px-3 py-2">{r.leader ? (r.leader.name || r.leader.username) : "—"}</td>
+                <td className="px-3 py-2">{r.reason ? voidReason(r.reason, r.note, isJa) : "—"}</td>
+                <td className="px-3 py-2 font-mono">{r.device || "—"}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
@@ -210,11 +314,15 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
   const [history, setHistory] = useState([]); // earlier views, for Back
   const [record, setRecord] = useState(null); // { rec, processName }
   const [recBusy, setRecBusy] = useState(false);
+  const [voidLog, setVoidLog] = useState(null); // rows of the void trace
+  const [voidDays, setVoidDays] = useState(7);
+  const [voidAction, setVoidAction] = useState("");
 
   function remember() {
     if (box || list) setHistory((h) => [...h.slice(-19), { box, list }]);
   }
   function goBack() {
+    if (!history.length) { setBox(null); setList(null); setError(""); return; }   // opened from the void log: back to it
     setHistory((h) => {
       const prev = h[h.length - 1];
       if (prev) { setBox(prev.box); setList(prev.list); setError(""); }
@@ -276,7 +384,19 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
       setRecBusy(false);
     }
   }
+  async function loadVoidLog(days = voidDays, action = voidAction) {
+    setLoading(true); setError("");
+    try {
+      const rows = await fetchOzeVoidLog({ factory, action, from: days ? daysAgoIso(days) : "" });
+      setVoidLog(Array.isArray(rows) ? rows : []); setBox(null); setList(null); setHistory([]);
+    } catch (err) {
+      setError(err.message || (isJa ? "読み込みに失敗しました。" : "Load failed."));
+    } finally {
+      setLoading(false);
+    }
+  }
   function close() {
+    setVoidLog(null);
     setBox(null); setList(null); setHistory([]); setError(""); setInput(""); setRecord(null);
     onClose?.();
   }
@@ -285,6 +405,7 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
     { key: "box", label: isJa ? "ボックスID / QR" : "Box ID / QR" },
     { key: "sebanggo", label: isJa ? "背番号" : "背番号" },
     { key: "pending", label: isJa ? "再検査待ち" : "Waiting for sai" },
+    { key: "voided", label: isJa ? "無効ラベル" : "Voided labels" },
   ];
   const stages = Array.isArray(box?.stages) ? box.stages : [];
   const used = Array.isArray(box?.usedAsSpare) ? box.usedAsSpare : [];
@@ -306,14 +427,42 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
             <button
               key={m.key}
               type="button"
-              onClick={() => { setMode(m.key); setError(""); if (m.key === "pending") openList(() => fetchOzePendingSai(factory), isJa ? "再検査待ちの箱" : "Boxes waiting for sai"); }}
+              onClick={() => { setMode(m.key); setError(""); if (m.key !== "voided") setVoidLog(null); if (m.key === "voided") loadVoidLog(); if (m.key === "pending") openList(() => fetchOzePendingSai(factory), isJa ? "再検査待ちの箱" : "Boxes waiting for sai"); }}
               className={`rounded-[6px] border px-3 py-1.5 text-xs font-semibold ${mode === m.key ? "border-[var(--freya-blue)] bg-[var(--freya-blue)] text-white" : "border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"}`}
             >
               {m.label}
             </button>
           ))}
         </div>
-        {mode !== "pending" && (
+        {mode === "voided" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={voidDays}
+              onChange={(e) => { const d = Number(e.target.value); setVoidDays(d); loadVoidLog(d, voidAction); }}
+              className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+            >
+              {[[1, isJa ? "今日から24時間" : "Last 24 h"], [7, isJa ? "7日間" : "7 days"], [30, isJa ? "30日間" : "30 days"], [0, isJa ? "すべて (最新500件)" : "All (latest 500)"]].map(([v, l]) => (
+                <option key={v} value={v}>{l}</option>
+              ))}
+            </select>
+            <select
+              value={voidAction}
+              onChange={(e) => { setVoidAction(e.target.value); loadVoidLog(voidDays, e.target.value); }}
+              className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-xs text-[var(--text-primary)]"
+            >
+              <option value="">{isJa ? "すべての操作" : "All actions"}</option>
+              {Object.entries(VOID_ACTIONS).map(([k, a]) => <option key={k} value={k}>{isJa ? a.ja : a.en}</option>)}
+            </select>
+            <button type="button" onClick={() => loadVoidLog()} disabled={loading} className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-50">
+              <span className="material-symbols-outlined" style={{ fontSize: 14 }}>refresh</span>
+              {isJa ? "更新" : "Refresh"}
+            </button>
+          </div>
+        )}
+        {mode === "voided" && voidLog && !box && (
+          <VoidLogTable rows={voidLog} isJa={isJa} onOpen={openBox} />
+        )}
+        {mode !== "pending" && mode !== "voided" && (
           <form onSubmit={handleSearch} className="flex gap-2">
             <input
               autoFocus
@@ -327,7 +476,7 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
             </button>
           </form>
         )}
-        {history.length > 0 && (
+        {(history.length > 0 || (mode === "voided" && box)) && (
           <button type="button" onClick={goBack} className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--freya-blue)] hover:underline">
             <span className="material-symbols-outlined" style={{ fontSize: 14 }}>arrow_back</span>
             {isJa ? "戻る" : "Back"}
@@ -351,6 +500,14 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
                 {box.partial && <span className="rounded-[4px] border border-[var(--border)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">{isJa ? "部分箱" : "Partial"}</span>}
                 {box.legacyStock && <span className="rounded-[4px] border border-[var(--border)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">{isJa ? "旧在庫" : "Old stock"}</span>}
               </div>
+              {box.voided && (
+                <div className="mt-3 rounded-[8px] border border-[var(--semantic-error)]/40 px-3 py-2 text-xs text-[var(--semantic-error)]">
+                  <p className="font-semibold">{isJa ? "このラベルは無効です（使用禁止）" : "This label is voided (must not be used)"}</p>
+                  <p className="mt-0.5 text-[var(--text-secondary)]">
+                    {fmtTime(box.voidedAt)} · {isJa ? "担当" : "by"} {box.voidedBy || "—"} · {isJa ? "承認リーダー" : "leader"} {box.voidLeaderName || box.voidLeader || "—"} · {voidReason(box.voidReason, box.voidNote, isJa)}
+                  </p>
+                </div>
+              )}
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
                 <Field label="背番号">{box["背番号"]}</Field>
                 <Field label={isJa ? "品番" : "Part no."}>{box["品番"]}</Field>
@@ -373,7 +530,7 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {lots.map((l, i) => (
                       <span key={i} className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border)] px-2 py-0.5 text-[11px] font-mono text-[var(--text-secondary)]">
-                        {l.source === "spare" ? (isJa ? "予備 " : "spare ") : ""}{l.lotNumber || "—"}{l.machine ? ` · ${l.machine}` : ""}{l.pieces ? ` · ${l.pieces}` : ""}
+                        {l.source === "spare" ? (isJa ? "予備 " : "spare ") : ""}{l.prodDate ? `${l.prodDate} · ` : ""}{l.lotNumber || "—"}{l.machine ? ` · ${l.machine}` : ""}{l.pieces ? ` · ${l.pieces}` : ""}
                         {l.sourceBoxId && <>{" ← "}<BoxLink id={l.sourceBoxId} onOpen={openBox} /></>}
                       </span>
                     ))}
