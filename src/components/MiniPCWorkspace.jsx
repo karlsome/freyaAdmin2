@@ -1,4 +1,4 @@
-// Master DB > miniPC: the scripts the factory miniPCs run (小瀬: NC listener + label print server).
+// Master DB > miniPC: the scripts the factory miniPCs run (小瀬, 倉知: NC listener + label print server).
 // Upload a new version of a script, tick the 設備 that should run it and press 配布. Each miniPC's updater
 // (ioT/minipc_update/minipc_updater.py) asks the Kurachi server every minute, installs the chosen version when
 // the machine is idle (listener: cutter not cutting; print server: no label printing), checks that it starts,
@@ -13,7 +13,7 @@ import ModalShell from "./ModalShell";
 const FACTORIES = [
   { key: "小瀬", ready: true },
   { key: "SCNA", ready: false },
-  { key: "倉知", ready: false },
+  { key: "倉知", ready: true },
 ];
 const REFRESH_MS = 30000;
 
@@ -361,7 +361,7 @@ export default function MiniPCWorkspace({ onFlash }) {
                     <span className="font-semibold text-[var(--text-primary)]">{file.name} ({Math.round(file.size / 1024)} KB)</span>
                   ) : (
                     <span className="text-[var(--text-muted)]">
-                      {isJa ? `${script.key === "listener" ? "pclistenerNC….py" : "brotherPrinterSend.py"} をここにドロップ、またはクリックして選択` : `Drop ${script.key === "listener" ? "pclistenerNC….py" : "brotherPrinterSend.py"} here, or click to choose`}
+                      {isJa ? `${script.key === "listener" ? (factory === "倉知" ? "pclistener…-Kurachi.py" : "pclistenerNC….py") : "brotherPrinterSend.py"} をここにドロップ、またはクリックして選択` : `Drop ${script.key === "listener" ? (factory === "倉知" ? "pclistener…-Kurachi.py" : "pclistenerNC….py") : "brotherPrinterSend.py"} here, or click to choose`}
                     </span>
                   )}
                 </button>
