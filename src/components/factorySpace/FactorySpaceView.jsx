@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchFactorySpaceSummary, fetchMasterFactories } from "../../services/api";
 import { useLanguage } from "../../contexts/LanguageContext";
-import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf, sortRows, withSort } from "../../utils/factorySpaceExport";
+import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf, sortRows, withSort, dayMetricValue } from "../../utils/factorySpaceExport";
 import { getDefectStatus } from "../../utils/statusHelpers";
 
 // ─── Factory List › Space view ────────────────────────────────────────────────
@@ -11,8 +11,14 @@ import { getDefectStatus } from "../../utils/statusHelpers";
 const LAYOUT_KEY = "freya.factorySpace.layout.v3";
 const VIEW_KEY = "freya.factorySpace.view.v1";
 const SORT_KEY = "freya.factorySpace.sort.v1";
+const LAYOUT_DAILY_KEY = "freya.factorySpace.layout.daily.v1"; // daily tables are wider: own arrangement
+const METRIC_KEY = "freya.factorySpace.metric.v1";
+const MODE_KEY = "freya.factorySpace.mode.v1";
 
-const NODE_W = 400;
+const NODE_W = 400; // summary table width
+const DAY_W = 58; // one day column in daily mode
+const DAILY_BASE_W = 410; // daily table width without the day columns
+const MAX_DAILY_DAYS = 14;
 const COL_GAP = 220; // between factories
 const PROC_GAP = 40; // between process tables of one factory
 const GROUP_PAD = 28; // space between a factory's title and its tables
@@ -67,6 +73,12 @@ const TEXT = {
   exportNote: ["All tables in the selected period", "選択期間のすべての表"],
   exportFailed: ["Export failed", "エクスポートに失敗しました"],
   exportTable: ["Export this table", "この表をエクスポート"],
+  summary: ["Summary", "集計"],
+  daily: ["Daily", "日別"],
+  dailyDisabled: ["Daily columns: choose 2 to 14 days", "日別表示は 2〜14 日の期間で使えます"],
+  dailyNeedsServer: ["Daily columns need the updated server", "日別表示にはサーバーの更新が必要です"],
+  qty: ["Qty", "数量"],
+  showInDays: ["Day cells show", "日別セルの表示"],
   exportNoteSelected: ["Selected tables only ({n})", "選択中の表のみ ({n} 件)"],
   selected: ["{n} selected", "{n} 件選択中"],
   clearSelection: ["Clear (Esc)", "解除 (Esc)"],
@@ -118,47 +130,112 @@ function rateClass(rate) {
   return getDefectStatus(rate).valueColor;
 }
 const NG_CLASS = "text-error font-bold";
+const WEEKDAYS_JA = ["日", "月", "火", "水", "木", "金", "土"];
+const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function weekdayOf(date, isJa) {
+  const d = new Date(`${date}T00:00:00`).getDay();
+  return isJa ? WEEKDAYS_JA[d] : WEEKDAYS_EN[d];
+}
+function dayCellText(row, date, metric, psa) {
+  const v = dayMetricValue(row, date, metric, psa);
+  if (v == null) return "";
+  if (!psa && metric === "rate") return `${v.toFixed(2)}%`;
+  return fmt(v);
+}
+function dayCellClass(row, date, metric, psa) {
+  const v = dayMetricValue(row, date, metric, psa);
+  if (v == null) return "";
+  if (psa) return "text-[var(--text-primary)]";
+  if (metric === "ng") return v > 0 ? NG_CLASS : "text-[var(--text-muted)]";
+  if (metric === "rate") return `font-bold ${rateClass(v)}`;
+  return "text-[var(--text-primary)]";
+}
+function daySumText(daySum, date, metric, psa) {
+  const d = daySum?.[date];
+  if (!d) return "";
+  if (psa) return fmt(metric === "rolls" ? d.rolls : d.meters);
+  if (metric === "ng") return fmt(d.ng);
+  if (metric === "rate") return d.total > 0 ? `${rateOf(d.ng, d.total).toFixed(2)}%` : "";
+  return fmt(d.total);
+}
 function estimateHeight(node) {
   if (node.kind === "empty") return 90;
   return 140 + node.rows.length * ROW_H;
 }
 
+// All dates from..to (inclusive), YYYY-MM-DD.
+function datesBetween(from, to) {
+  const out = [];
+  if (!from || !to || from > to) return out;
+  const d = new Date(`${from}T00:00:00`);
+  const end = new Date(`${to}T00:00:00`);
+  while (d <= end && out.length < 400) {
+    out.push(dayStr(d));
+    d.setDate(d.getDate() + 1);
+  }
+  return out;
+}
+
+function nodeWidth(node, daily, dayCount) {
+  if (!daily || node.kind === "empty") return NODE_W;
+  return DAILY_BASE_W + dayCount * DAY_W;
+}
+
 // Turn the API response into nodes, one per factory × process (+ one empty node
 // for a factory that made nothing in the range, so it stays on the map).
-function buildNodes(data, masterFactories) {
+// With per-day rows (byDay), each part row also gets row.days[date].
+function buildNodes(data, masterFactories, { daily = false, dayCount = 1 } = {}) {
   const byId = new Map();
   const ensure = (factory, process, kind) => {
     const id = `${factory}::${process}`;
-    if (!byId.has(id)) byId.set(id, { id, factory, process, kind, rows: [] });
+    if (!byId.has(id)) byId.set(id, { id, factory, process, kind, rows: [], rowMap: new Map() });
     return byId.get(id);
+  };
+  const rowOf = (node, key, init) => {
+    if (!node.rowMap.has(key)) {
+      const row = { key, ...init, days: {} };
+      node.rowMap.set(key, row);
+      node.rows.push(row);
+    }
+    return node.rowMap.get(key);
   };
 
   (data?.rows ?? []).forEach((r) => {
     const factory = r.factory || "—";
     const node = ensure(factory, r.process, "table");
-    node.rows.push({
-      key: `${r.sebanggo}|${r.hinban}`,
-      sebanggo: r.sebanggo,
-      hinban: r.hinban,
-      total: Number(r.total) || 0,
-      ng: Number(r.ng) || 0,
-      records: r.records,
-    });
+    const row = rowOf(node, `${r.sebanggo}|${r.hinban}`, { sebanggo: r.sebanggo, hinban: r.hinban, total: 0, ng: 0, records: 0 });
+    const total = Number(r.total) || 0;
+    const ng = Number(r.ng) || 0;
+    row.total += total;
+    row.ng += ng;
+    row.records += Number(r.records) || 0;
+    if (r.date) {
+      const d = row.days[r.date] || (row.days[r.date] = { total: 0, ng: 0 });
+      d.total += total;
+      d.ng += ng;
+    }
   });
   (data?.firstFactory ?? []).forEach((r) => {
     const node = ensure("第一工場", "firstFactoryProduction", "psa");
-    node.rows.push({
-      key: r.hinban,
-      hinban: r.hinban,
-      labelHinban: r.labelHinban,
-      hinmei: r.hinmei,
-      rolls: Number(r.rolls) || 0,
-      completed: Number(r.completed) || 0,
-      meters: Number(r.meters) || 0,
-    });
+    const row = rowOf(node, r.hinban, { hinban: r.hinban, labelHinban: r.labelHinban, hinmei: r.hinmei, rolls: 0, completed: 0, meters: 0 });
+    const rolls = Number(r.rolls) || 0;
+    const completed = Number(r.completed) || 0;
+    const meters = Number(r.meters) || 0;
+    row.rolls += rolls;
+    row.completed += completed;
+    row.meters = Math.round((row.meters + meters) * 10) / 10;
+    if (r.date) {
+      const d = row.days[r.date] || (row.days[r.date] = { rolls: 0, completed: 0, meters: 0 });
+      d.rolls += rolls;
+      d.completed += completed;
+      d.meters = Math.round((d.meters + meters) * 10) / 10;
+    }
   });
 
   byId.forEach((node) => {
+    delete node.rowMap;
+    node.width = nodeWidth(node, daily, dayCount);
+    node.daySum = {};
     if (node.kind === "psa") {
       node.rows.sort((a, b) => b.meters - a.meters);
       node.sum = node.rows.reduce(
@@ -166,9 +243,20 @@ function buildNodes(data, masterFactories) {
         { rolls: 0, completed: 0, meters: 0 }
       );
       node.sum.meters = Math.round(node.sum.meters * 10) / 10;
+      node.rows.forEach((r) => Object.entries(r.days).forEach(([date, d]) => {
+        const t = node.daySum[date] || (node.daySum[date] = { rolls: 0, completed: 0, meters: 0 });
+        t.rolls += d.rolls;
+        t.completed += d.completed;
+        t.meters = Math.round((t.meters + d.meters) * 10) / 10;
+      }));
     } else {
       node.rows.sort((a, b) => b.total - a.total);
       node.sum = node.rows.reduce((s, r) => ({ total: s.total + r.total, ng: s.ng + r.ng }), { total: 0, ng: 0 });
+      node.rows.forEach((r) => Object.entries(r.days).forEach(([date, d]) => {
+        const t = node.daySum[date] || (node.daySum[date] = { total: 0, ng: 0 });
+        t.total += d.total;
+        t.ng += d.ng;
+      }));
     }
   });
 
@@ -195,7 +283,7 @@ function buildNodes(data, masterFactories) {
       if (n.factory === factory && !PROCESS_ORDER.includes(n.process)) own.push(n);
     });
     if (own.length === 0) {
-      nodes.push({ id: `${factory}::_empty`, factory, process: null, kind: "empty", rows: [], sum: null });
+      nodes.push({ id: `${factory}::_empty`, factory, process: null, kind: "empty", rows: [], sum: null, width: NODE_W, daySum: {} });
     } else {
       nodes.push(...own);
     }
@@ -221,7 +309,7 @@ function computeLayout(nodes, factories, saved) {
     let x;
     let y;
     if (savedOwn.length) {
-      x = Math.max(...savedOwn.map((n) => saved[n.id].x)) + NODE_W + PROC_GAP;
+      x = Math.max(...savedOwn.map((n) => saved[n.id].x + n.width)) + PROC_GAP;
       y = Math.min(...savedOwn.map((n) => saved[n.id].y));
     } else {
       x = cursorX;
@@ -232,11 +320,11 @@ function computeLayout(nodes, factories, saved) {
         pos[n.id] = { x: saved[n.id].x, y: saved[n.id].y };
       } else {
         pos[n.id] = { x, y };
-        x += NODE_W + PROC_GAP;
+        x += n.width + PROC_GAP;
       }
     });
     // default slot for the next factory, whether or not this one was moved
-    cursorX += own.length * (NODE_W + PROC_GAP) - PROC_GAP + COL_GAP;
+    cursorX += own.reduce((w, n) => w + n.width + PROC_GAP, 0) - PROC_GAP + COL_GAP;
   });
   return pos;
 }
@@ -260,12 +348,40 @@ function findMatches(nodes, query) {
 // ─── One table on the canvas ──────────────────────────────────────────────────
 const SpaceNode = memo(function SpaceNode({
   node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort,
-  onExportNode, exportBusy,
+  onExportNode, exportBusy, dayList, emptyDays, metric = "qty", onMetric,
 }) {
   const ref = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const L = (k) => TEXT[k][isJa ? 1 : 0];
   const meta = PROCESS_META[node.process] ?? { en: node.process, ja: node.process, accent: "#64748b" };
+  const psa = node.kind === "psa";
+  const daily = Boolean(dayList?.length);
+  const fullSort = useMemo(
+    () => (sort?.key?.startsWith("day:") ? { ...sort, metric, psa } : sort),
+    [sort, metric, psa]
+  );
+  const dayCols = (dayList ?? []).map((date, di) => ({
+    sepLeft: di === 0,
+    label: date.slice(5).replace("-", "/"),
+    sub: weekdayOf(date, isJa),
+    sortKey: `day:${date}`,
+    numeric: true,
+    width: DAY_W,
+    right: true,
+    dim: emptyDays?.has(date),
+    cell: (r) => dayCellText(r, date, metric, psa),
+    cls: (r) => dayCellClass(r, date, metric, psa),
+  }));
+  const daySumCells = (dayList ?? []).map((date) => ({
+    value: daySumText(node.daySum, date, metric, psa),
+    dim: emptyDays?.has(date),
+    cls: !psa && metric === "rate" && node.daySum?.[date]?.total > 0
+      ? rateClass(rateOf(node.daySum[date].ng, node.daySum[date].total))
+      : "",
+  }));
+  const metricOptions = psa
+    ? [["qty", "m"], ["rolls", L("rolls")]]
+    : [["qty", L("qty")], ["ng", "NG"], ["rate", L("rate")]];
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -287,7 +403,7 @@ const SpaceNode = memo(function SpaceNode({
             ? "border-amber-500 ring-2 ring-amber-400/50"
             : "border-[var(--border)] hover:border-[var(--border-strong)]"
       }`}
-      style={{ transform: `translate(${x}px, ${y}px)`, width: NODE_W, zIndex: menuOpen ? 100000 : z, opacity: dimmed ? 0.28 : 1 }}
+      style={{ transform: `translate(${x}px, ${y}px)`, width: node.width, zIndex: menuOpen ? 100000 : z, opacity: dimmed ? 0.28 : 1 }}
     >
       {/* header */}
       <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 border-b border-[var(--border)]">
@@ -302,7 +418,29 @@ const SpaceNode = memo(function SpaceNode({
         )}
         {node.kind !== "empty" && (
           <>
-            <span className="ml-auto text-[10px] font-mono text-[var(--text-muted)]">
+            {daily && (
+              <div
+                data-no-drag
+                title={L("showInDays")}
+                className="ml-auto inline-flex rounded-[5px] border border-[var(--border)] bg-[var(--surface-hover)] p-0.5 gap-0.5"
+              >
+                {metricOptions.map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => onMetric(node.id, key)}
+                    className={`h-5 cursor-pointer rounded-[3px] px-1.5 text-[10px] font-semibold ${
+                      metric === key
+                        ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-2xs"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <span className={`${daily ? "" : "ml-auto "}text-[10px] font-mono text-[var(--text-muted)]`}>
               {node.rows.length} {L("parts")}
             </span>
             <NodeExportMenu
@@ -335,19 +473,21 @@ const SpaceNode = memo(function SpaceNode({
             columns={[
               { label: "背番号", sortKey: "sebanggo", width: 76, cell: (r) => r.sebanggo || "—", cls: () => "font-bold text-[var(--text-primary)]" },
               { label: "品番", sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
-              { label: L("total"), sortKey: "total", numeric: true, width: 66, right: true, cell: (r) => fmt(r.total), cls: () => "text-[var(--text-primary)]" },
+              ...dayCols,
+              { label: L("total"), sortKey: "total", sepLeft: daily, numeric: true, width: 66, right: true, cell: (r) => fmt(r.total), cls: () => "text-[var(--text-primary)]" },
               { label: L("ng"), sortKey: "ng", numeric: true, width: 46, right: true, cell: (r) => fmt(r.ng), cls: (r) => (r.ng > 0 ? NG_CLASS : "text-[var(--text-muted)]") },
               { label: L("rate"), sortKey: "rate", numeric: true, width: 62, right: true, cell: (r) => `${rateOf(r.ng, r.total).toFixed(2)}%`, cls: (r) => `font-bold ${rateClass(rateOf(r.ng, r.total))}` },
             ]}
             rows={node.rows}
             sumCells={[
               { span: 2, value: L("sum") },
+              ...daySumCells,
               { value: fmt(node.sum.total) },
               { value: fmt(node.sum.ng) },
               { value: `${rateOf(node.sum.ng, node.sum.total).toFixed(2)}%`, cls: rateClass(rateOf(node.sum.ng, node.sum.total)) },
             ]}
             matchedRows={matchedRows}
-            sort={sort}
+            sort={fullSort}
             onSort={(key, numeric) => onSort(node.id, key, numeric)}
             activeRowKey={activeRowKey}
           />
@@ -365,19 +505,21 @@ const SpaceNode = memo(function SpaceNode({
             columns={[
               { label: "品番", sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => `${r.hinban}${r.hinmei ? ` ${r.hinmei}` : ""}`, cls: () => "font-bold text-[var(--text-primary)]" },
               { label: L("labelHinban"), sortKey: "labelHinban", width: 64, cell: (r) => r.labelHinban || "—", cls: () => "text-[var(--text-muted)]" },
-              { label: L("rolls"), sortKey: "rolls", numeric: true, width: 50, right: true, cell: (r) => fmt(r.rolls), cls: () => "text-[var(--text-primary)]" },
+              ...dayCols,
+              { label: L("rolls"), sortKey: "rolls", sepLeft: daily, numeric: true, width: 50, right: true, cell: (r) => fmt(r.rolls), cls: () => "text-[var(--text-primary)]" },
               { label: L("completed"), sortKey: "completed", numeric: true, width: 74, right: true, cell: (r) => fmt(r.completed), cls: () => "text-[var(--text-primary)]" },
               { label: "m", sortKey: "meters", numeric: true, width: 64, right: true, cell: (r) => fmt(r.meters), cls: () => "text-[var(--text-primary)]" },
             ]}
             rows={node.rows}
             sumCells={[
               { span: 2, value: L("sum") },
+              ...daySumCells,
               { value: fmt(node.sum.rolls) },
               { value: fmt(node.sum.completed) },
               { value: fmt(node.sum.meters) },
             ]}
             matchedRows={matchedRows}
-            sort={sort}
+            sort={fullSort}
             onSort={(key, numeric) => onSort(node.id, key, numeric)}
             activeRowKey={activeRowKey}
           />
@@ -453,6 +595,8 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
     </colgroup>
   );
   const pad = (i) => `${i === 0 ? "pl-3" : ""} ${i === columns.length - 1 ? "pr-3" : "pr-1"}`;
+  // greyed day columns (no production that day) and separators around the day block
+  const colCls = (c) => `${c.dim ? "bg-[var(--surface-subtle)]" : ""} ${c.sepLeft ? "border-l border-[var(--border)]" : ""}`;
   return (
     <div className="mb-2">
       <div>
@@ -463,7 +607,7 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
               {columns.map((c, i) => {
                 const active = sort?.key === c.sortKey;
                 return (
-                  <th key={i} className={`font-semibold ${c.right ? "text-right" : "text-left"} ${pad(i)}`}>
+                  <th key={i} className={`font-semibold ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c)}`}>
                     <button
                       type="button"
                       data-no-drag
@@ -472,7 +616,12 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                         active ? "text-[var(--text-primary)]" : ""
                       } ${c.right ? "flex-row-reverse" : ""}`}
                     >
-                      {c.label}
+                      {c.sub ? (
+                        <span className="flex flex-col items-end leading-tight">
+                          <span>{c.label}</span>
+                          <span className="text-[8px] normal-case tracking-normal opacity-80">{c.sub}</span>
+                        </span>
+                      ) : c.label}
                       <span
                         className={`material-symbols-outlined ${active ? "" : "opacity-0"}`}
                         style={{ fontSize: 11 }}
@@ -497,7 +646,7 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                   <td
                     key={i}
                     title={c.title ? c.title(r) : undefined}
-                    className={`truncate ${c.right ? "text-right" : "text-left"} ${pad(i)} ${c.cls ? c.cls(r) : ""}`}
+                    className={`truncate ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c)} ${c.cls ? c.cls(r) : ""}`}
                   >
                     {c.cell(r)}
                   </td>
@@ -518,7 +667,7 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                   <td
                     key={i}
                     colSpan={cell.span}
-                    className={`truncate ${first === 0 ? "pl-3 text-left" : "text-right"} ${last ? "pr-3" : "pr-1"} ${cell.cls ?? ""}`}
+                    className={`truncate ${first === 0 ? "pl-3 text-left" : "text-right"} ${last ? "pr-3" : "pr-1"} ${colCls(columns[first] ?? {})} ${cell.cls ?? ""}`}
                   >
                     {cell.value}
                   </td>
@@ -552,8 +701,43 @@ export default function FactorySpaceView() {
   const isJa = language === "ja";
   const L = (k) => TEXT[k][isJa ? 1 : 0];
 
+  // Sharp text at any zoom: while the camera moves, the world is one GPU layer
+  // (smooth), but that layer is a bitmap from the zoom it was made at and gets
+  // blurry when scaled. Shortly after the camera stops, drop the layer so the
+  // browser redraws the text at the new zoom.
+  const worldRef = useRef(null);
+  const sharpTimer = useRef(null);
+  const markCameraMoving = useCallback(() => {
+    const el = worldRef.current;
+    if (!el) return;
+    el.style.willChange = "transform";
+    clearTimeout(sharpTimer.current);
+    sharpTimer.current = setTimeout(() => {
+      if (worldRef.current) worldRef.current.style.willChange = "auto";
+    }, ANIM_MS + 200);
+  }, []);
+  useEffect(() => () => clearTimeout(sharpTimer.current), []);
+
   // data
-  const [range, setRange] = useState(() => ({ from: todayStr(), to: todayStr() }));
+  const [range, setRangeRaw] = useState(() => ({ from: todayStr(), to: todayStr() }));
+  const dayList = useMemo(() => datesBetween(range.from, range.to), [range.from, range.to]);
+  const dayCount = dayList.length;
+  const dailyRangeOk = dayCount >= 2 && dayCount <= MAX_DAILY_DAYS;
+  // Summary | Daily. Picking a range switches it automatically (2-14 days -> Daily); the
+  // user can still flip it, and the choice for the current range is kept.
+  const [mode, setMode] = useState(() => (readJson(MODE_KEY, "summary") === "daily" ? "daily" : "summary"));
+  const rangeRef = useRef(range);
+  const setRange = useCallback((next) => {
+    const r = typeof next === "function" ? next(rangeRef.current) : next;
+    rangeRef.current = r;
+    setRangeRaw(r);
+    const n = datesBetween(r.from, r.to).length;
+    setMode(n >= 2 && n <= MAX_DAILY_DAYS ? "daily" : "summary");
+  }, []);
+  const changeMode = (m) => {
+    setMode(m);
+    writeJson(MODE_KEY, m);
+  };
   const [reloadTick, setReloadTick] = useState(0);
   const [result, setResult] = useState({ key: null, data: null, error: null });
   const [masterFactories, setMasterFactories] = useState([]);
@@ -568,23 +752,61 @@ export default function FactorySpaceView() {
 
   useEffect(() => {
     let alive = true;
-    fetchFactorySpaceSummary(range.from, range.to)
+    fetchFactorySpaceSummary(range.from, range.to, { byDay: dayCount >= 2 })
       .then((data) => { if (alive) setResult({ key: rangeKey, data, error: null }); })
       .catch((err) => { if (alive) setResult((prev) => ({ key: rangeKey, data: prev.data, error: err.message })); });
     return () => { alive = false; };
-  }, [range.from, range.to, rangeKey]);
+  }, [range.from, range.to, rangeKey, dayCount]);
 
+  // the loaded data has per-day rows (an older server won't send dates)
+  const dataHasDays = Boolean(result.data?.byDay);
+  const daily = mode === "daily" && dailyRangeOk && dataHasDays && !loading;
   const { nodes, factories } = useMemo(
-    () => buildNodes(result.data, masterFactories),
-    [result.data, masterFactories]
+    () => buildNodes(result.data, masterFactories, { daily, dayCount }),
+    [result.data, masterFactories, daily, dayCount]
   );
+  // dates with no production anywhere -> greyed columns
+  const emptyDays = useMemo(() => {
+    const used = new Set();
+    (result.data?.rows ?? []).forEach((r) => r.date && used.add(r.date));
+    (result.data?.firstFactory ?? []).forEach((r) => r.date && used.add(r.date));
+    return new Set(dayList.filter((d) => !used.has(d)));
+  }, [result.data, dayList]);
+
+  // per-table day-cell metric: qty | ng | rate (第一工場: qty = meters | rolls)
+  const [metrics, setMetrics] = useState(() => readJson(METRIC_KEY, {}));
+  const onMetric = useCallback((nodeId, metric) => {
+    setMetrics((prev) => {
+      const next = { ...prev, [nodeId]: metric };
+      writeJson(METRIC_KEY, next);
+      return next;
+    });
+  }, []);
   const factoryColor = useMemo(
     () => new Map(factories.map((f, i) => [f, FACTORY_COLORS[i % FACTORY_COLORS.length]])),
     [factories]
   );
 
   // layout
-  const [saved, setSaved] = useState(() => readJson(LAYOUT_KEY, {}));
+  const [layouts, setLayouts] = useState(() => ({
+    summary: readJson(LAYOUT_KEY, {}),
+    daily: readJson(LAYOUT_DAILY_KEY, {}),
+  }));
+  const layoutMode = daily ? "daily" : "summary";
+  const layoutModeRef = useRef(layoutMode);
+  useLayoutEffect(() => {
+    layoutModeRef.current = layoutMode;
+  }, [layoutMode]);
+  const saved = layouts[layoutMode];
+  // same API as a plain state setter, always for the arrangement of the current mode
+  const setSaved = useCallback((upd) => {
+    setLayouts((prev) => {
+      const m = layoutModeRef.current;
+      const cur = prev[m];
+      const next = typeof upd === "function" ? upd(cur) : upd;
+      return next === cur ? prev : { ...prev, [m]: next };
+    });
+  }, []);
   const positions = useMemo(() => computeLayout(nodes, factories, saved), [nodes, factories, saved]);
   const defaultPositions = useMemo(() => computeLayout(nodes, factories, {}), [nodes, factories]);
   // factories with at least one table away from its default spot (shows the reset icon)
@@ -626,9 +848,12 @@ export default function FactorySpaceView() {
 
   // keep the layout in this browser (debounced; covers drags and arrow-key nudges)
   useEffect(() => {
-    const t = setTimeout(() => writeJson(LAYOUT_KEY, saved), 300);
+    const t = setTimeout(() => {
+      writeJson(LAYOUT_KEY, layouts.summary);
+      writeJson(LAYOUT_DAILY_KEY, layouts.daily);
+    }, 300);
     return () => clearTimeout(t);
-  }, [saved]);
+  }, [layouts]);
 
   const [zOrder, setZOrder] = useState({});
   const zCounter = useRef(1);
@@ -636,6 +861,9 @@ export default function FactorySpaceView() {
   // camera
   const containerRef = useRef(null);
   const [view, setView] = useState(() => readJson(VIEW_KEY, null) ?? { x: 40, y: 40, scale: 0.8 });
+  useLayoutEffect(() => {
+    markCameraMoving();
+  }, [view, markCameraMoving]);
   const viewRef = useRef(view);
   useLayoutEffect(() => {
     positionsRef.current = positions;
@@ -670,7 +898,7 @@ export default function FactorySpaceView() {
       const h = heightsRef.current[id] ?? (node ? estimateHeight(node) : 200);
       minX = Math.min(minX, p.x);
       minY = Math.min(minY, p.y - GROUP_HEAD - GROUP_PAD);
-      maxX = Math.max(maxX, p.x + NODE_W);
+      maxX = Math.max(maxX, p.x + (node?.width ?? NODE_W));
       maxY = Math.max(maxY, p.y + h);
     });
     if (!Number.isFinite(minX)) return;
@@ -875,7 +1103,7 @@ export default function FactorySpaceView() {
         const p = positionsRef.current[n.id];
         if (!p) return;
         const h = heightsRef.current[n.id] ?? estimateHeight(n);
-        if (p.x < wx2 && p.x + NODE_W > wx1 && p.y < wy2 && p.y + h > wy1) next.add(n.id);
+        if (p.x < wx2 && p.x + n.width > wx1 && p.y < wy2 && p.y + h > wy1) next.add(n.id);
       });
       selectedRef.current = next;
       setSelectedIds(next);
@@ -960,7 +1188,7 @@ export default function FactorySpaceView() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [clearSelection]);
+  }, [clearSelection, setSaved]);
 
   // one factory back to its default slot; every other table stays where it is
   const resetFactory = (factory) => {
@@ -975,7 +1203,6 @@ export default function FactorySpaceView() {
 
   const resetLayout = () => {
     if (!window.confirm(L("resetConfirm"))) return;
-    writeJson(LAYOUT_KEY, {});
     setSaved({});
     setZOrder({});
     requestAnimationFrame(() => requestAnimationFrame(fitAll));
@@ -1005,13 +1232,13 @@ export default function FactorySpaceView() {
     if (nodeEl && rowEl) {
       const nr = nodeEl.getBoundingClientRect();
       const rr = rowEl.getBoundingClientRect();
-      const visualScale = nr.width / NODE_W || 1;
+      const visualScale = nr.width / (nodeEl.offsetWidth || NODE_W) || 1;
       rowY = p.y + (rr.top - nr.top + rr.height / 2) / visualScale;
     }
     const scale = clamp(Math.max(viewRef.current.scale, FOCUS_SCALE), MIN_SCALE, MAX_SCALE);
     animateTo({
       scale,
-      x: el.clientWidth / 2 - (p.x + NODE_W / 2) * scale,
+      x: el.clientWidth / 2 - (p.x + (nodesRef.current.find((n) => n.id === m.nodeId)?.width ?? NODE_W) / 2) * scale,
       y: el.clientHeight / 2 - rowY * scale,
     });
   }, [animateTo, fitBounds]);
@@ -1092,7 +1319,7 @@ export default function FactorySpaceView() {
       if (own.length === 0) return;
       const box = (n) => {
         const p = positions[n.id];
-        return { x1: p.x, y1: p.y, x2: p.x + NODE_W, y2: p.y + (heights[n.id] ?? estimateHeight(n)) };
+        return { x1: p.x, y1: p.y, x2: p.x + n.width, y2: p.y + (heights[n.id] ?? estimateHeight(n)) };
       };
       const boxes = own.map(box);
       const gap = (a, b) => Math.hypot(
@@ -1153,13 +1380,14 @@ export default function FactorySpaceView() {
   const selectedExisting = nodes.filter((n) => selectedIds.has(n.id) && n.kind !== "empty");
   const runExport = async (kind) => {
     setExportOpen(false);
-    const exportNodes = withSort(selectedExisting.length ? selectedExisting : nodes, sorts);
+    const exportNodes = withSort(selectedExisting.length ? selectedExisting : nodes, sorts, metrics);
     setExporting(kind);
     setExportError(null);
     try {
-      if (kind === "csv") exportSpaceCsv(exportNodes, range);
-      if (kind === "xlsx") await exportSpaceExcel(exportNodes, range, factories);
-      if (kind === "pdf") await exportSpacePdf(exportNodes, range, factories, factoryColor);
+      const opts = { daily: daily ? { dayList, metrics } : undefined };
+      if (kind === "csv") exportSpaceCsv(exportNodes, range, opts);
+      if (kind === "xlsx") await exportSpaceExcel(exportNodes, range, factories, opts);
+      if (kind === "pdf") await exportSpacePdf(exportNodes, range, factories, factoryColor, opts);
     } catch (err) {
       console.error("Space view export failed:", err);
       setExportError(err.message || String(err));
@@ -1173,22 +1401,23 @@ export default function FactorySpaceView() {
   const exportNode = useCallback(async (nodeId, kind) => {
     const node = nodes.find((n) => n.id === nodeId);
     if (!node || node.kind === "empty") return;
-    const [one] = withSort([node], sorts);
+    const [one] = withSort([node], sorts, metrics);
     const meta = PROCESS_META[node.process];
     const suffix = `${node.factory}_${meta?.ja ?? node.process}`;
     setExportingNodeId(nodeId);
     setExportError(null);
     try {
-      if (kind === "csv") exportSpaceCsv([one], range, { suffix });
-      if (kind === "xlsx") await exportSpaceExcel([one], range, [node.factory], { suffix });
-      if (kind === "pdf") await exportSpacePdf([one], range, [node.factory], factoryColor, { suffix });
+      const opts = { suffix, daily: daily ? { dayList, metrics } : undefined };
+      if (kind === "csv") exportSpaceCsv([one], range, opts);
+      if (kind === "xlsx") await exportSpaceExcel([one], range, [node.factory], opts);
+      if (kind === "pdf") await exportSpacePdf([one], range, [node.factory], factoryColor, opts);
     } catch (err) {
       console.error("Table export failed:", err);
       setExportError(err.message || String(err));
     } finally {
       setExportingNodeId(null);
     }
-  }, [nodes, sorts, range, factoryColor]);
+  }, [nodes, sorts, metrics, range, factoryColor, daily, dayList]);
 
   // date presets
   const setPreset = (kind) => {
@@ -1245,6 +1474,32 @@ export default function FactorySpaceView() {
               {L(label)}
             </button>
           ))}
+        </div>
+
+        <div
+          title={!dataHasDays && dayCount >= 2 && !loading ? L("dailyNeedsServer") : !dailyRangeOk ? L("dailyDisabled") : undefined}
+          className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--surface-hover)] p-0.5 gap-0.5"
+        >
+          {[["summary", "summary", "table_rows"], ["daily", "daily", "calendar_view_week"]].map(([key, label, icon]) => {
+            const disabled = key === "daily" && (!dailyRangeOk || (!loading && !dataHasDays));
+            const active = key === "daily" ? daily : !daily;
+            return (
+              <button
+                key={key}
+                type="button"
+                disabled={disabled}
+                onClick={() => changeMode(key)}
+                className={`inline-flex h-7 items-center gap-1 rounded-[4px] px-2.5 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                  active
+                    ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-2xs"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <span className="material-symbols-outlined" style={{ fontSize: 15 }}>{icon}</span>
+                {L(label)}
+              </button>
+            );
+          })}
         </div>
 
         <div className="relative ml-auto flex items-center">
@@ -1337,11 +1592,11 @@ export default function FactorySpaceView() {
         }}
       >
         <div
+          ref={worldRef}
           className="absolute left-0 top-0 origin-top-left"
           style={{
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
             transition: animating ? `transform ${ANIM_MS}ms cubic-bezier(.2,.8,.2,1)` : "none",
-            willChange: "transform",
           }}
         >
           {groups.map((g) => {
@@ -1417,6 +1672,10 @@ export default function FactorySpaceView() {
                 onSort={onSort}
                 onExportNode={exportNode}
                 exportBusy={exportingNodeId === n.id}
+                dayList={daily ? dayList : null}
+                emptyDays={daily ? emptyDays : null}
+                metric={metrics[n.id] ?? "qty"}
+                onMetric={onMetric}
               />
             );
           })}

@@ -277,12 +277,13 @@ export async function fetchProductionData(factoryName, date) {
 }
 
 // ─── Factory List "Space view" summary (per factory / process / 背番号) ───────
-export async function fetchFactorySpaceSummary(from, to) {
-  const key = `spaceSummary_${from}_${to}`;
+// byDay: one row per part per day (rows carry `date`), used for the daily columns.
+export async function fetchFactorySpaceSummary(from, to, { byDay = false } = {}) {
+  const key = `spaceSummary_${from}_${to}_${byDay ? "d" : "s"}`;
   const cached = _getCached(key, SENSOR_TTL);
   if (cached) return cached;
   const data = await _getJson(
-    `api/factory/space-summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+    `api/factory/space-summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${byDay ? "&byDay=1" : ""}`
   );
   _setCache(key, data);
   return data;

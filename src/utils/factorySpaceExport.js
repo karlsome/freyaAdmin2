@@ -26,7 +26,32 @@ export const SORT_FIELDS = {
   meters: { value: (r) => r.meters, numeric: true },
 };
 
+// Value of one day cell for the given metric (daily mode). null = nothing that day.
+// metric: "qty" | "ng" | "rate" for process tables, "qty" (meters) | "rolls" for 第一工場.
+export function dayMetricValue(row, date, metric, psa) {
+  const d = row.days?.[date];
+  if (!d) return null;
+  if (psa) return metric === "rolls" ? d.rolls : d.meters;
+  if (metric === "ng") return d.ng;
+  if (metric === "rate") return d.total > 0 ? rate(d.ng, d.total) : null;
+  return d.total;
+}
+
 export function sortRows(rows, sort) {
+  if (sort?.key?.startsWith("day:")) {
+    const date = sort.key.slice(4);
+    const dir = sort.dir === "asc" ? 1 : -1;
+    const v = (r) => dayMetricValue(r, date, sort.metric, sort.psa);
+    // days without production go last either way
+    return [...rows].sort((a, b) => {
+      const va = v(a);
+      const vb = v(b);
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      return (va - vb) * dir;
+    });
+  }
   const field = sort && SORT_FIELDS[sort.key];
   if (!field) return rows; // default order: as built (biggest first)
   const dir = sort.dir === "asc" ? 1 : -1;
@@ -38,9 +63,14 @@ export function sortRows(rows, sort) {
   });
 }
 
-// Same tables with each one's on-screen sort applied.
-export function withSort(nodes, sorts = {}) {
-  return nodes.map((n) => (sorts[n.id] ? { ...n, rows: sortRows(n.rows, sorts[n.id]) } : n));
+// Same tables with each one's on-screen sort applied (metrics: per-table day metric).
+export function withSort(nodes, sorts = {}, metrics = {}) {
+  return nodes.map((n) => {
+    const sort = sorts[n.id];
+    if (!sort) return n;
+    const full = { ...sort, metric: metrics[n.id] ?? "qty", psa: n.kind === "psa" };
+    return { ...n, rows: sortRows(n.rows, full) };
+  });
 }
 
 function rate(ng, total) {
@@ -99,17 +129,86 @@ function summaryRows(nodes) {
 }
 const SUMMARY_HEADER = ["工場", "工程", "品目数", "数量", "不良", "不良率(%)", "ロール", "完了ロール", "メートル"];
 
+// ─── Daily (one column per day) ───────────────────────────────────────────────
+// daily = { dayList: [YYYY-MM-DD], metrics: { [tableId]: "qty" | "ng" | "rate" | "rolls" } }
+const WEEK_JA = ["日", "月", "火", "水", "木", "金", "土"];
+function dayHeader(date) {
+  return `${date.slice(5).replace("-", "/")}(${WEEK_JA[new Date(`${date}T00:00:00`).getDay()]})`;
+}
+function metricLabel(metric, psa) {
+  if (psa) return metric === "rolls" ? "ロール" : "メートル";
+  if (metric === "ng") return "不良";
+  if (metric === "rate") return "不良率(%)";
+  return "数量";
+}
+function daySumValue(daySum, date, metric, psa) {
+  const d = daySum?.[date];
+  if (!d) return null;
+  if (psa) return metric === "rolls" ? d.rolls : d.meters;
+  if (metric === "ng") return d.ng;
+  if (metric === "rate") return d.total > 0 ? rate(d.ng, d.total) : null;
+  return d.total;
+}
+
+// Table as rows/columns with day columns. Values are raw numbers (null = no production).
+function pivotTable(n, daily) {
+  const psa = n.kind === "psa";
+  const metric = daily.metrics?.[n.id] ?? "qty";
+  const days = daily.dayList;
+  const dayVals = (r) => days.map((d) => dayMetricValue(r, d, metric, psa));
+  if (psa) {
+    return {
+      metric,
+      label: metricLabel(metric, psa),
+      head: ["品番", "ラベル品番", ...days.map(dayHeader), "ロール", "完了ロール", "メートル"],
+      body: n.rows.map((r) => [r.hinban, r.labelHinban || "", ...dayVals(r), r.rolls, r.completed, r.meters]),
+      foot: ["合計", "", ...days.map((d) => daySumValue(n.daySum, d, metric, psa)), n.sum.rolls, n.sum.completed, n.sum.meters],
+      ngCol: -1,
+    };
+  }
+  return {
+    metric,
+    label: metricLabel(metric, psa),
+    head: ["背番号", "品番", ...days.map(dayHeader), "数量", "不良", "不良率(%)"],
+    body: n.rows.map((r) => [r.sebanggo, r.hinban, ...dayVals(r), r.total, r.ng, rate(r.ng, r.total)]),
+    foot: ["合計", "", ...days.map((d) => daySumValue(n.daySum, d, metric, psa)), n.sum.total, n.sum.ng, rate(n.sum.ng, n.sum.total)],
+    ngCol: 2 + days.length + 1,
+  };
+}
+
+// One row per part per day (easy to pivot in Excel).
+const DAILY_FLAT_HEADER = ["工場", "工程", "コレクション", "日付", "背番号", "品番", "数量", "不良", "不良率(%)", "ラベル品番", "ロール", "完了ロール", "メートル"];
+function dailyFlatRows(nodes, dayList) {
+  const out = [];
+  dataNodes(nodes).forEach((n) => {
+    n.rows.forEach((r) => {
+      dayList.forEach((date) => {
+        const d = r.days?.[date];
+        if (!d) return;
+        if (n.kind === "psa") {
+          out.push([n.factory, processLabel(n.process), n.process, date, "", r.hinban, "", "", "", r.labelHinban || "", d.rolls, d.completed, d.meters]);
+        } else {
+          out.push([n.factory, processLabel(n.process), n.process, date, r.sebanggo, r.hinban, d.total, d.ng, rate(d.ng, d.total), "", "", "", ""]);
+        }
+      });
+    });
+  });
+  return out;
+}
+
 // ─── CSV ──────────────────────────────────────────────────────────────────────
 function csvCell(v) {
   const s = v == null ? "" : String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function exportSpaceCsv(nodes, range, { suffix } = {}) {
+export function exportSpaceCsv(nodes, range, { suffix, daily } = {}) {
+  const header = daily ? DAILY_FLAT_HEADER : FLAT_HEADER;
+  const rows = daily ? dailyFlatRows(nodes, daily.dayList) : flatRows(nodes);
   const lines = [
     [`期間`, range.from, range.to].map(csvCell).join(","),
-    FLAT_HEADER.map(csvCell).join(","),
-    ...flatRows(nodes).map((row) => row.map(csvCell).join(",")),
+    header.map(csvCell).join(","),
+    ...rows.map((row) => row.map(csvCell).join(",")),
   ];
   // BOM so Excel opens the Japanese text correctly
   download(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }), `${baseName(range, suffix)}.csv`);
@@ -117,7 +216,7 @@ export function exportSpaceCsv(nodes, range, { suffix } = {}) {
 
 // ─── Excel ────────────────────────────────────────────────────────────────────
 // Sheet 1 = summary per factory × process, Sheet 2 = every row, then one sheet per factory.
-export async function exportSpaceExcel(nodes, range, factories, { suffix } = {}) {
+export async function exportSpaceExcel(nodes, range, factories, { suffix, daily } = {}) {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const period = range.from === range.to ? range.from : `${range.from} 〜 ${range.to}`;
@@ -126,8 +225,12 @@ export async function exportSpaceExcel(nodes, range, factories, { suffix } = {})
   summary["!cols"] = [{ wch: 12 }, { wch: 16 }, { wch: 8 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }];
   XLSX.utils.book_append_sheet(wb, summary, "集計");
 
-  const all = XLSX.utils.aoa_to_sheet([FLAT_HEADER, ...flatRows(nodes)]);
-  all["!cols"] = [{ wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 24 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }];
+  const all = daily
+    ? XLSX.utils.aoa_to_sheet([DAILY_FLAT_HEADER, ...dailyFlatRows(nodes, daily.dayList)])
+    : XLSX.utils.aoa_to_sheet([FLAT_HEADER, ...flatRows(nodes)]);
+  all["!cols"] = daily
+    ? [{ wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 10 }, { wch: 24 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }]
+    : [{ wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 24 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }];
   XLSX.utils.book_append_sheet(wb, all, "全データ");
 
   const used = new Set(["集計", "全データ"]);
@@ -137,6 +240,14 @@ export async function exportSpaceExcel(nodes, range, factories, { suffix } = {})
     const aoa = [[factoryTitle(factory)], ["期間", period]];
     own.forEach((n) => {
       aoa.push([]);
+      if (daily) {
+        const t = pivotTable(n, daily);
+        aoa.push([`${processLabel(n.process)} (${n.process})`, "", `日別: ${t.label}`]);
+        aoa.push(t.head);
+        t.body.forEach((row) => aoa.push(row.map((v) => (v == null ? "" : v))));
+        aoa.push(t.foot.map((v) => (v == null ? "" : v)));
+        return;
+      }
       aoa.push([`${processLabel(n.process)} (${n.process})`]);
       if (n.kind === "psa") {
         aoa.push(["品番", "ラベル品番", "ロール", "完了ロール", "メートル"]);
@@ -149,7 +260,9 @@ export async function exportSpaceExcel(nodes, range, factories, { suffix } = {})
       }
     });
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws["!cols"] = [{ wch: 14 }, { wch: 26 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
+    ws["!cols"] = daily
+      ? [{ wch: 14 }, { wch: 26 }, ...daily.dayList.map(() => ({ wch: 10 })), { wch: 10 }, { wch: 10 }, { wch: 10 }]
+      : [{ wch: 14 }, { wch: 26 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
     // sheet names: max 31 chars, no []:*?/\ , unique
     let name = String(factory).replace(/[[\]:*?/\\]/g, "_").slice(0, 31) || "Sheet";
     while (used.has(name)) name = `${name.slice(0, 28)}_${used.size}`;
@@ -186,9 +299,10 @@ function hexToRgb(hex) {
 }
 
 // One section per factory (big title), one table per process.
-export async function exportSpacePdf(nodes, range, factories, factoryColor, { suffix } = {}) {
+export async function exportSpacePdf(nodes, range, factories, factoryColor, { suffix, daily } = {}) {
   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const landscape = Boolean(daily) && daily.dayList.length > 5;
+  const doc = new jsPDF({ orientation: landscape ? "landscape" : "portrait", unit: "mm", format: "a4" });
   await loadJapaneseFont(doc);
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
@@ -232,16 +346,23 @@ export async function exportSpacePdf(nodes, range, factories, factoryColor, { su
       const summary = n.kind === "psa"
         ? `ロール ${n.sum.rolls.toLocaleString()} / 完了 ${n.sum.completed.toLocaleString()} / ${n.sum.meters.toLocaleString()} m`
         : `数量 ${n.sum.total.toLocaleString()} / 不良 ${n.sum.ng.toLocaleString()} / 不良率 ${rate(n.sum.ng, n.sum.total).toFixed(2)}%`;
-      doc.text(`${processLabel(n.process)}   ${summary}`, margin, y);
+      const pivot = daily ? pivotTable(n, daily) : null;
+      doc.text(`${processLabel(n.process)}   ${summary}${pivot ? `   (日別: ${pivot.label})` : ""}`, margin, y);
       y += 2;
 
-      const head = n.kind === "psa"
+      const fmtCell = (v, isRate) => (v == null || v === "" ? "" : typeof v === "number" ? (isRate ? `${v.toFixed(2)}%` : v.toLocaleString()) : v);
+      const rateCols = new Set();
+      if (pivot) {
+        if (n.kind !== "psa") rateCols.add(pivot.head.length - 1);
+        if (n.kind !== "psa" && pivot.metric === "rate") daily.dayList.forEach((_, i) => rateCols.add(2 + i));
+      }
+      const head = pivot ? [pivot.head] : n.kind === "psa"
         ? [["品番", "ラベル品番", "ロール", "完了", "メートル"]]
         : [["背番号", "品番", "数量", "不良", "不良率"]];
-      const body = n.kind === "psa"
+      const body = pivot ? pivot.body.map((row) => row.map((v, i) => fmtCell(v, rateCols.has(i)))) : n.kind === "psa"
         ? n.rows.map((x) => [x.hinban, x.labelHinban || "", x.rolls.toLocaleString(), x.completed.toLocaleString(), x.meters.toLocaleString()])
         : n.rows.map((x) => [x.sebanggo, x.hinban, x.total.toLocaleString(), x.ng.toLocaleString(), `${rate(x.ng, x.total).toFixed(2)}%`]);
-      const foot = n.kind === "psa"
+      const foot = pivot ? [pivot.foot.map((v, i) => fmtCell(v, rateCols.has(i)))] : n.kind === "psa"
         ? [["合計", "", n.sum.rolls.toLocaleString(), n.sum.completed.toLocaleString(), n.sum.meters.toLocaleString()]]
         : [["合計", "", n.sum.total.toLocaleString(), n.sum.ng.toLocaleString(), `${rate(n.sum.ng, n.sum.total).toFixed(2)}%`]];
 
@@ -252,13 +373,15 @@ export async function exportSpacePdf(nodes, range, factories, factoryColor, { su
         foot,
         margin: { left: margin, right: margin },
         theme: "grid",
-        styles: { ...font, fontSize: 8, cellPadding: 1.4, lineColor: [225, 225, 225], lineWidth: 0.1 },
+        styles: { ...font, fontSize: pivot && daily.dayList.length > 7 ? 7 : 8, cellPadding: 1.4, lineColor: [225, 225, 225], lineWidth: 0.1 },
         headStyles: { ...font, fillColor: [245, 245, 245], textColor: [90, 90, 90] },
         footStyles: { ...font, fillColor: [250, 250, 250], textColor: [20, 20, 20] },
         columnStyles: { 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "right" } },
         didParseCell: (data) => {
           if (data.column.index >= 2) data.cell.styles.halign = "right";
-          if (n.kind !== "psa" && data.section === "body" && data.column.index === 3 && Number(String(data.cell.raw).replace(/,/g, "")) > 0) {
+          const ngIdx = pivot ? pivot.ngCol : 3;
+          const isNgDay = pivot && n.kind !== "psa" && pivot.metric === "ng" && data.column.index >= 2 && data.column.index < 2 + daily.dayList.length;
+          if (n.kind !== "psa" && data.section === "body" && (data.column.index === ngIdx || isNgDay) && Number(String(data.cell.raw).replace(/,/g, "")) > 0) {
             data.cell.styles.textColor = [200, 30, 30];
           }
         },
