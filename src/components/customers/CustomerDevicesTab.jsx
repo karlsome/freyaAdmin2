@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import ModalShell from "../ModalShell";
+import SoftwareCatalogModal from "./SoftwareCatalogModal";
 import {
   addSoftware,
   githubFileUrl,
@@ -43,6 +44,7 @@ export default function CustomerDevicesTab({ detail, versions, versionsLoading, 
   const [softwareForm, setSoftwareForm] = useState(null); // { mode, id?, item }
   const [removeTarget, setRemoveTarget] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
 
   const catalogByKey = useMemo(() => new Map((catalog || []).map((c) => [c.key, c])), [catalog]);
   const versionBySoftware = useMemo(() => new Map((versions?.results || []).map((r) => [r.softwareId, r])), [versions]);
@@ -79,8 +81,9 @@ export default function CustomerDevicesTab({ detail, versions, versionsLoading, 
     event.preventDefault();
     setSaving(true);
     try {
-      if (softwareForm.mode === "create") await addSoftware(customer._id, softwareForm.item);
-      else await updateSoftware(customer._id, softwareForm.id, softwareForm.item);
+      const item = { ...softwareForm.item, catalogKey: sfKey };
+      if (softwareForm.mode === "create") await addSoftware(customer._id, item);
+      else await updateSoftware(customer._id, softwareForm.id, item);
       onNotice({ tone: "success", message: tr("Software saved", "ソフトウェアを保存しました") });
       setSoftwareForm(null);
       onSaved({ versions: true });
@@ -105,7 +108,10 @@ export default function CustomerDevicesTab({ detail, versions, versionsLoading, 
     }
   }
 
-  const sfEntry = softwareForm ? catalogByKey.get(softwareForm.item.catalogKey) : null;
+  // The form starts with the first catalog entry; if the catalog was empty when the form opened
+  // and an entry is added from here, fall back to the first one so Save works without re-picking.
+  const sfKey = softwareForm ? (softwareForm.item.catalogKey || catalog?.[0]?.key || "") : "";
+  const sfEntry = softwareForm ? catalogByKey.get(sfKey) : null;
   const setSf = (field) => (e) => setSoftwareForm((f) => ({ ...f, item: { ...f.item, [field]: e.target.value } }));
   const toggleSfDevice = (uniqueId) => setSoftwareForm((f) => {
     const ids = new Set(f.item.deviceIds);
@@ -331,19 +337,29 @@ export default function CustomerDevicesTab({ detail, versions, versionsLoading, 
         footer={(
           <div className="flex justify-end gap-2">
             <button type="button" className={secondaryButtonClass} onClick={() => setSoftwareForm(null)}>{tr("Cancel", "キャンセル")}</button>
-            <button type="submit" form="softwareForm" disabled={saving || !softwareForm?.item.catalogKey} className={primaryButtonClass}>{tr("Save", "保存")}</button>
+            <button type="submit" form="softwareForm" disabled={saving || !sfKey} className={primaryButtonClass}>{tr("Save", "保存")}</button>
           </div>
         )}
       >
         {softwareForm ? (
           <form id="softwareForm" onSubmit={saveSoftware} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
             {(catalog || []).length === 0 ? (
-              <EmptyNote>{tr("The Software Catalog is empty. Add software there first (Customer Management › Software Catalog).", "ソフトウェアカタログが空です。先にカタログへ登録してください（顧客管理 › ソフトウェアカタログ）。")}</EmptyNote>
+              <EmptyNote>
+                <span className="block">{tr("The Software Catalog is empty. Register the software once in the catalog (repo, branch, file), then pick it here.", "ソフトウェアカタログが空です。カタログに一度登録（リポジトリ、ブランチ、ファイル）してから、ここで選択してください。")}</span>
+                <button type="button" className={`${primaryButtonClass} mt-3`} onClick={() => setCatalogOpen(true)}>
+                  <Icon name="add" size={14} />{tr("Open Software Catalog", "ソフトウェアカタログを開く")}
+                </button>
+              </EmptyNote>
             ) : (
               <Field label={tr("Software", "ソフトウェア")}>
-                <select disabled={softwareForm.mode === "edit"} className={inputClass} value={softwareForm.item.catalogKey} onChange={setSf("catalogKey")}>
+                <select disabled={softwareForm.mode === "edit"} className={inputClass} value={sfKey} onChange={setSf("catalogKey")}>
                   {catalog.map((c) => <option key={c.key} value={c.key}>{c.name} ({kindLabel(c.kind, tr)})</option>)}
                 </select>
+                {softwareForm.mode === "create" ? (
+                  <button type="button" className={`${linkButtonClass} mt-1.5 text-[var(--freya-blue)]`} onClick={() => setCatalogOpen(true)}>
+                    {tr("Not in the list? Open Software Catalog", "一覧にない場合：ソフトウェアカタログを開く")}
+                  </button>
+                ) : null}
               </Field>
             )}
             {sfEntry?.kind === "device-script" ? (
@@ -396,6 +412,7 @@ export default function CustomerDevicesTab({ detail, versions, versionsLoading, 
           </p>
         ) : null}
       </ModalShell>
+      <SoftwareCatalogModal open={catalogOpen} onClose={() => setCatalogOpen(false)} onChanged={() => onSaved()} tr={tr} />
     </div>
   );
 }
