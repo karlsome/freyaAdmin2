@@ -27,6 +27,7 @@ const RANGE_KEY = "freya.factorySpace.range.v1";
 // w = table width before column changes, h = fixed height (rows scroll), cols = how much
 // each column was widened (+) or narrowed (-); "day" = every day column of the table.
 const SIZE_KEY = "freya.factorySpace.size.v1";
+const HIDDEN_KEY = "freya.factorySpace.hidden.v1"; // factories the user hid: [name, ...]
 
 const NODE_W = 400; // summary table width
 const DAY_W = 58; // one day column in daily mode
@@ -60,6 +61,12 @@ const TEXT = {
   to: ["To", "終了"],
   today: ["Today", "今日"],
   thisWeek: ["This week", "今週"],
+  hideFactory: ["Hide this factory's tables", "この工場の表を隠す"],
+  showFactory: ["Show this factory's tables", "この工場の表を表示"],
+  zoomFactory: ["Zoom to this factory", "この工場へ移動"],
+  showAll: ["Show all", "すべて表示"],
+  hideAll: ["Hide all", "すべて隠す"],
+  allHidden: ["All factories are hidden. Tick a factory above to show it.", "すべての工場が非表示です。上の工場にチェックを入れると表示されます。"],
   thisMonth: ["This month", "今月"],
   search: ["Search 背番号, 品番, factory, process", "背番号・品番・工場・工程で検索"],
   matches: ["matches", "件"],
@@ -1433,15 +1440,25 @@ export default function FactorySpaceView() {
   // the loaded data has per-day rows (an older server won't send dates)
   const dataHasDays = Boolean(result.data?.byDay);
   const daily = mode === "daily" && dailyRangeOk && dataHasDays && !loading;
-  const { nodes: rawNodes, factories } = useMemo(
+  const { nodes: rawNodes, factories: allFactories } = useMemo(
     () => buildNodes(result.data, masterFactories, { daily, dayCount, plan: planMade ? plan : null, planMade, planDays, planKind: planRange.kind, today }),
     [result.data, masterFactories, daily, dayCount, plan, planMade, planDays, planRange.kind, today]
   );
   // table sizes the user set (width / height per mode, column widths); kept in this browser
   const [sizes, setSizes] = useState(() => readJson(SIZE_KEY, {}));
   const sizeMode = daily ? "daily" : "summary";
+  // factories the user hid (chips at the top); kept in this browser
+  const [hiddenFactories, setHiddenFactories] = useState(() => new Set(readJson(HIDDEN_KEY, [])));
+  const setHidden = useCallback((next) => {
+    setHiddenFactories((prev) => {
+      const s = typeof next === "function" ? next(prev) : next;
+      writeJson(HIDDEN_KEY, [...s]);
+      return s;
+    });
+  }, []);
+  const factories = useMemo(() => allFactories.filter((f) => !hiddenFactories.has(f)), [allFactories, hiddenFactories]);
   const nodes = useMemo(
-    () => rawNodes.map((n) => {
+    () => rawNodes.filter((n) => !hiddenFactories.has(n.factory)).map((n) => {
       const sz = sizes[n.id];
       if (!sz || n.kind === "empty") return n;
       const m = sz[sizeMode] || {};
@@ -1450,7 +1467,7 @@ export default function FactorySpaceView() {
       const width = Math.round((m.w ?? n.width) + colDeltaSum(n, sz.cols, daily, dayCount));
       return { ...n, defaultWidth: n.width, width, fixedH: m.h ?? null, cols: sz.cols };
     }),
-    [rawNodes, sizes, sizeMode, daily, dayCount]
+    [rawNodes, hiddenFactories, sizes, sizeMode, daily, dayCount]
   );
   useEffect(() => {
     const t = setTimeout(() => writeJson(SIZE_KEY, sizes), 300);
@@ -1474,8 +1491,8 @@ export default function FactorySpaceView() {
     });
   }, []);
   const factoryColor = useMemo(
-    () => new Map(factories.map((f, i) => [f, FACTORY_COLORS[i % FACTORY_COLORS.length]])),
-    [factories]
+    () => new Map(allFactories.map((f, i) => [f, FACTORY_COLORS[i % FACTORY_COLORS.length]])),
+    [allFactories]
   );
 
   // layout
@@ -2653,20 +2670,79 @@ export default function FactorySpaceView() {
           })}
         </div>
 
-        {/* factory jump list */}
-        <div className="absolute left-3 top-3 z-20 flex max-w-[calc(100%-340px)] flex-wrap gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
-          {factories.map((f) => (
-            <button
-              key={f}
-              type="button"
-              onClick={() => fitBounds(nodes.filter((n) => n.factory === f).map((n) => n.id), { maxScale: FOCUS_SCALE })}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] shadow-2xs backdrop-blur hover:border-[var(--border-strong)]"
-            >
-              <span className="h-2 w-2 rounded-full" style={{ background: factoryColor.get(f) }} />
-              {f}
-            </button>
-          ))}
+        {/* factory chips: checkbox shows / hides a factory, the name zooms to it */}
+        <div className="absolute left-3 top-3 z-20 flex max-w-[calc(100%-340px)] flex-wrap items-center gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
+          {allFactories.map((f) => {
+            const shown = !hiddenFactories.has(f);
+            return (
+              <span
+                key={f}
+                className={`inline-flex items-center rounded-full border bg-[var(--surface)] text-[11px] font-semibold shadow-2xs backdrop-blur ${
+                  shown ? "border-[var(--border)] text-[var(--text-primary)] hover:border-[var(--border-strong)]" : "border-dashed border-[var(--border)] text-[var(--text-muted)]"
+                }`}
+                style={{ borderColor: shown ? undefined : "var(--border)" }}
+              >
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={shown}
+                  title={shown ? L("hideFactory") : L("showFactory")}
+                  onClick={() => setHidden((prev) => {
+                    const s = new Set(prev);
+                    if (s.has(f)) s.delete(f);
+                    else s.add(f);
+                    return s;
+                  })}
+                  className="flex h-6 items-center pl-2 pr-1"
+                >
+                  <span className={`flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border ${shown ? "border-blue-600 bg-blue-600 text-white" : "border-[var(--border-strong)] bg-[var(--surface)]"}`} style={{ borderColor: shown ? undefined : "var(--border-strong)" }}>
+                    {shown && <span className="material-symbols-outlined" style={{ fontSize: 12, fontWeight: 700 }}>check</span>}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  title={L("zoomFactory")}
+                  onClick={() => {
+                    if (!shown) {
+                      setHidden((prev) => { const s = new Set(prev); s.delete(f); return s; });
+                      return;
+                    }
+                    fitBounds(nodes.filter((n) => n.factory === f).map((n) => n.id), { maxScale: FOCUS_SCALE });
+                  }}
+                  className={`inline-flex h-6 items-center gap-1.5 pl-0.5 pr-2.5 ${shown ? "" : "line-through"}`}
+                >
+                  <span className="h-2 w-2 rounded-full" style={{ background: factoryColor.get(f), opacity: shown ? 1 : 0.4 }} />
+                  {f}
+                </button>
+              </span>
+            );
+          })}
+          {allFactories.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setHidden(new Set())}
+                disabled={hiddenFactories.size === 0}
+                className="h-6 rounded-full px-2 text-[11px] font-semibold text-blue-600 hover:underline disabled:text-[var(--text-muted)] disabled:no-underline"
+              >
+                {L("showAll")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setHidden(new Set(allFactories))}
+                disabled={factories.length === 0}
+                className="h-6 rounded-full px-2 text-[11px] font-semibold text-blue-600 hover:underline disabled:text-[var(--text-muted)] disabled:no-underline"
+              >
+                {L("hideAll")}
+              </button>
+            </>
+          )}
         </div>
+        {allFactories.length > 0 && factories.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm text-[var(--text-muted)]">
+            {L("allHidden")}
+          </div>
+        )}
 
         {/* selection box */}
         {marquee && (
