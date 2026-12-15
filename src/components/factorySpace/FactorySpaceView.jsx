@@ -6,11 +6,13 @@ import { useLanguage } from "../../contexts/LanguageContext";
 // A free canvas (pan / zoom) with one table per factory × process. Tables can be
 // dragged anywhere; positions and the camera are kept in this browser only.
 
-const LAYOUT_KEY = "freya.factorySpace.layout.v1";
+const LAYOUT_KEY = "freya.factorySpace.layout.v2";
 const VIEW_KEY = "freya.factorySpace.view.v1";
 
 const NODE_W = 400;
-const COL_GAP = 64;
+const COL_GAP = 220;
+const GROUP_PAD = 28; // tinted area around a factory's tables
+const GROUP_HEAD = 96; // title area above the tables
 const ROW_GAP = 40;
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 2.5;
@@ -55,11 +57,17 @@ const TEXT = {
   meters: ["Meters", "メートル"],
   labelHinban: ["Label", "ラベル"],
   sum: ["Total", "合計"],
-  hint: ["Drag empty space to pan · Ctrl/⌘ + scroll or pinch to zoom · drag a table to move it", "空白をドラッグで移動・Ctrl/⌘ + スクロールでズーム・表をドラッグで配置"],
+  hint: ["Drag empty space to pan · Ctrl/⌘ + scroll or pinch to zoom · drag a table to move it · drag a factory title to move the whole factory", "空白をドラッグで移動・Ctrl/⌘ + スクロールでズーム・表をドラッグで配置・工場名をドラッグで工場ごと移動"],
   loadError: ["Could not load data", "データを読み込めませんでした"],
   expand: ["Show all rows", "全行を表示"],
   collapse: ["Show fewer rows", "行を折りたたむ"],
 };
+
+// 小瀬 -> 小瀬工場; names already ending in 工場 or in latin letters (SCNA, NFH) stay as they are
+function factoryTitle(name) {
+  if (!name || name.endsWith("工場")) return name;
+  return /[\u3040-\u30ff\u4e00-\u9fff]/.test(name) ? `${name}工場` : name;
+}
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 function dayStr(d) {
@@ -497,7 +505,11 @@ export default function FactorySpaceView() {
   const positionsRef = useRef(positions);
   const nodesRef = useRef(nodes);
   const heightsRef = useRef({});
-  const onMeasure = useCallback((id, h) => { heightsRef.current[id] = h; }, []);
+  const [heights, setHeights] = useState({});
+  const onMeasure = useCallback((id, h) => {
+    heightsRef.current[id] = h;
+    setHeights((prev) => (prev[id] === h ? prev : { ...prev, [id]: h }));
+  }, []);
   const [expandedIds, setExpandedIds] = useState(() => new Set(readJson(EXPANDED_KEY, [])));
   const toggleExpand = useCallback((id) => {
     setExpandedIds((prev) => {
@@ -546,7 +558,7 @@ export default function FactorySpaceView() {
       const node = nodesRef.current.find((n) => n.id === id);
       const h = heightsRef.current[id] ?? (node ? estimateHeight(node) : 200);
       minX = Math.min(minX, p.x);
-      minY = Math.min(minY, p.y);
+      minY = Math.min(minY, p.y - GROUP_HEAD - GROUP_PAD);
       maxX = Math.max(maxX, p.x + NODE_W);
       maxY = Math.max(maxY, p.y + h);
     });
@@ -629,11 +641,21 @@ export default function FactorySpaceView() {
     const scroller = e.target.closest("[data-space-scroll]");
     if (scroller && e.target === scroller && e.nativeEvent.offsetX > scroller.clientWidth) return; // scrollbar
     const nodeEl = e.target.closest("[data-space-node]");
+    const groupEl = e.target.closest("[data-space-group]");
     e.preventDefault();
     clearTimeout(animTimer.current);
     setAnimating(false);
     e.currentTarget.setPointerCapture(e.pointerId);
-    if (nodeEl) {
+    if (groupEl) {
+      const factory = groupEl.getAttribute("data-space-group");
+      const ids = nodesRef.current.filter((n) => n.factory === factory).map((n) => n.id);
+      const starts = Object.fromEntries(ids.map((id) => [id, positionsRef.current[id]]));
+      setSaved((prev) => ({ ...prev, ...positionsRef.current }));
+      zCounter.current += 1;
+      const z = zCounter.current;
+      setZOrder((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, z])) }));
+      drag.current = { type: "group", starts, sx: e.clientX, sy: e.clientY };
+    } else if (nodeEl) {
       const id = nodeEl.getAttribute("data-space-node");
       const start = positionsRef.current[id];
       // freeze every current position so nothing else shifts while this one moves
@@ -654,6 +676,15 @@ export default function FactorySpaceView() {
     const dy = e.clientY - d.sy;
     if (d.type === "pan") {
       setView((v) => ({ ...v, x: d.ox + dx, y: d.oy + dy }));
+    } else if (d.type === "group") {
+      const s = viewRef.current.scale;
+      setSaved((prev) => {
+        const next = { ...prev };
+        Object.entries(d.starts).forEach(([id, p]) => {
+          next[id] = { x: Math.round(p.x + dx / s), y: Math.round(p.y + dy / s) };
+        });
+        return next;
+      });
     } else {
       const s = viewRef.current.scale;
       setSaved((prev) => ({ ...prev, [d.id]: { x: Math.round(d.ox + dx / s), y: Math.round(d.oy + dy / s) } }));
@@ -664,7 +695,7 @@ export default function FactorySpaceView() {
     const d = drag.current;
     drag.current = null;
     setPanning(false);
-    if (d?.type === "node") {
+    if (d?.type === "node" || d?.type === "group") {
       setSaved((prev) => {
         writeJson(LAYOUT_KEY, prev);
         return prev;
@@ -790,6 +821,37 @@ export default function FactorySpaceView() {
   }, [matches]);
   const activeMatch = activeIndex >= 0 ? matches[activeIndex] : null;
 
+  // one tinted area + big title per factory, wrapped around wherever its tables are
+  const groups = useMemo(() => factories.map((factory) => {
+    const own = nodes.filter((n) => n.factory === factory);
+    if (own.length === 0) return null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    own.forEach((n) => {
+      const p = positions[n.id];
+      const h = heights[n.id] ?? estimateHeight(n);
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x + NODE_W);
+      maxY = Math.max(maxY, p.y + h);
+    });
+    const summary = own
+      .filter((n) => n.kind !== "empty")
+      .map((n) => {
+        const meta = PROCESS_META[n.process] ?? { en: n.process, ja: n.process };
+        const value = n.kind === "psa" ? `${fmt(n.sum.meters)} m` : `${fmt(n.sum.total)}`;
+        return { label: isJa ? meta.ja : meta.en, value, accent: meta.accent };
+      });
+    return {
+      factory,
+      ids: own.map((n) => n.id),
+      x: minX - GROUP_PAD,
+      y: minY - GROUP_HEAD - GROUP_PAD,
+      w: maxX - minX + GROUP_PAD * 2,
+      h: maxY - minY + GROUP_HEAD + GROUP_PAD * 2,
+      summary,
+    };
+  }).filter(Boolean), [factories, nodes, positions, heights, isJa]);
+
   // date presets
   const setPreset = (kind) => {
     const now = new Date();
@@ -905,6 +967,47 @@ export default function FactorySpaceView() {
             willChange: "transform",
           }}
         >
+          {groups.map((g) => {
+            const color = factoryColor.get(g.factory) ?? "#64748b";
+            const groupDimmed = searchActive && matches.length > 0 && !g.ids.some((id) => matchInfo.has(id));
+            return (
+              <div
+                key={`group-${g.factory}`}
+                className="absolute left-0 top-0 rounded-[20px] transition-opacity duration-200"
+                style={{
+                  transform: `translate(${g.x}px, ${g.y}px)`,
+                  width: g.w,
+                  height: g.h,
+                  background: `${color}0f`,
+                  border: `1.5px solid ${color}40`,
+                  opacity: groupDimmed ? 0.35 : 1,
+                }}
+              >
+                <div
+                  data-space-group={g.factory}
+                  title={isJa ? "ドラッグで工場ごと移動" : "Drag to move this whole factory"}
+                  className="absolute left-0 right-0 top-0 flex cursor-grab select-none flex-col justify-center gap-1.5 px-7 active:cursor-grabbing"
+                  style={{ height: GROUP_HEAD + GROUP_PAD - 8 }}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="h-4 w-4 flex-shrink-0 rounded-full" style={{ background: color }} />
+                    <span className="whitespace-nowrap text-[34px] font-bold leading-none tracking-tight" style={{ color }}>
+                      {factoryTitle(g.factory)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-7 text-[13px] font-mono text-[var(--text-muted)]">
+                    {g.summary.map((item) => (
+                          <span key={item.label} className="whitespace-nowrap">
+                            <span className="font-semibold" style={{ color: item.accent }}>{item.label}</span>{" "}
+                            <span className="text-[var(--text-primary)] font-bold">{item.value}</span>
+                          </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
           {nodes.map((n) => {
             const p = positions[n.id];
             const info = matchInfo.get(n.id);
