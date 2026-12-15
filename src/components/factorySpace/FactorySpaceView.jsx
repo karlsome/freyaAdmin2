@@ -18,8 +18,9 @@ const VIEW_KEY = "freya.factorySpace.view.v1";
 const SORT_KEY = "freya.factorySpace.sort.v1";
 const OLD_LAYOUT_DAILY_KEY = "freya.factorySpace.layout.daily.v1"; // no longer used (one arrangement now)
 const METRIC_KEY = "freya.factorySpace.metric.v1";
-const MODE_KEY = "freya.factorySpace.mode.v1";
-// { preset: "today" | "last7" | "month" } (rolls with the date) or { from, to }
+const OLD_MODE_KEY = "freya.factorySpace.mode.v1"; // mode is kept with the range now
+// { preset: "today" | "last7" | "month" } (rolls with the date) or { from, to },
+// plus mode: "summary" | "daily" chosen for that range
 const RANGE_KEY = "freya.factorySpace.range.v1";
 // { [tableId]: { summary: { w, h }, daily: { w, h }, cols: { [columnKey]: deltaPx } } }
 // w = table width before column changes, h = fixed height (rows scroll), cols = how much
@@ -1259,19 +1260,29 @@ export default function FactorySpaceView() {
   const dailyRangeOk = dayCount >= 2 && dayCount <= MAX_DAILY_DAYS;
   // Summary | Daily. Picking a range switches it automatically (2-14 days -> Daily); the
   // user can still flip it, and the choice for the current range is kept.
-  const [mode, setMode] = useState(() => (readJson(MODE_KEY, "summary") === "daily" ? "daily" : "summary"));
+  const [mode, setMode] = useState(() => {
+    const n = datesBetween(range.from, range.to).length;
+    const auto = n >= 2 && n <= MAX_DAILY_DAYS ? "daily" : "summary";
+    const savedMode = readJson(RANGE_KEY, null)?.mode;
+    return savedMode === "summary" || (savedMode === "daily" && auto === "daily") ? savedMode : auto;
+  });
+  const rangeEntry = useRef(readJson(RANGE_KEY, null) ?? {});
+  useEffect(() => localStorage.removeItem(OLD_MODE_KEY), []);
   const rangeRef = useRef(range);
   const setRange = useCallback((next, preset = null) => {
     const r = typeof next === "function" ? next(rangeRef.current) : next;
     rangeRef.current = r;
     setRangeRaw(r);
-    writeJson(RANGE_KEY, preset ? { preset } : { from: r.from, to: r.to });
     const n = datesBetween(r.from, r.to).length;
-    setMode(n >= 2 && n <= MAX_DAILY_DAYS ? "daily" : "summary");
+    const auto = n >= 2 && n <= MAX_DAILY_DAYS ? "daily" : "summary";
+    rangeEntry.current = preset ? { preset, mode: auto } : { from: r.from, to: r.to, mode: auto };
+    writeJson(RANGE_KEY, rangeEntry.current);
+    setMode(auto);
   }, []);
   const changeMode = (m) => {
     setMode(m);
-    writeJson(MODE_KEY, m);
+    rangeEntry.current = { ...rangeEntry.current, mode: m };
+    writeJson(RANGE_KEY, rangeEntry.current);
   };
   const [reloadTick, setReloadTick] = useState(0);
   const [result, setResult] = useState({ key: null, data: null, error: null });
