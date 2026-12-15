@@ -13,6 +13,7 @@ import SensorsPage from "./pages/SensorsPage";
 import DevicesPage from "./pages/DevicesPage";
 import UserManagementPage from "./pages/UserManagementPage";
 import CustomerManagementPage from "./pages/CustomerManagementPage";
+import CustomerDetailPage from "./pages/CustomerDetailPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
 import MasterDBPage from "./pages/MasterDBPage";
 import PlannerPage from "./pages/PlannerPage";
@@ -257,6 +258,8 @@ function App() {
               <Route path="/maintenance/submissions/tickets" element={<TicketSubmissionsPage />} />
               <Route path="/userManagement" element={<UserManagementPage />} />
               <Route path="/customerManagement" element={<CustomerManagementPage />} />
+              <Route path="/customerManagement/:customerId" element={<CustomerDetailPage />} />
+              <Route path="/customerManagement/:customerId/:tab" element={<CustomerDetailPage />} />
               <Route path="/masterDB" element={<MasterDBPage />} />
               <Route path="/prototype" element={<PrototypePage />} />
               <Route path="/prototype/request" element={<PrototypeRequestPage />} />
