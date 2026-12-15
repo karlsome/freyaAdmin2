@@ -3,6 +3,9 @@ import { fetchFactorySpaceSummary, fetchMasterFactories } from "../../services/a
 import { useLanguage } from "../../contexts/LanguageContext";
 import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf, sortRows, withSort, dayMetricValue } from "../../utils/factorySpaceExport";
 import { getDefectStatus } from "../../utils/statusHelpers";
+import DayRecordsModal from "./DayRecordsModal";
+import RecordDetailModal from "../RecordDetailModal";
+import FirstFactoryDetailModal from "../FirstFactoryDetailModal";
 
 // ─── Factory List › Space view ────────────────────────────────────────────────
 // A free canvas (pan / zoom) with one table per factory × process. Tables can be
@@ -79,6 +82,7 @@ const TEXT = {
   dailyNeedsServer: ["Daily columns need the updated server", "日別表示にはサーバーの更新が必要です"],
   qty: ["Qty", "数量"],
   showInDays: ["Day cells show", "日別セルの表示"],
+  openDay: ["Show the records for this day", "この日のレコードを表示"],
   exportNoteSelected: ["Selected tables only ({n})", "選択中の表のみ ({n} 件)"],
   selected: ["{n} selected", "{n} 件選択中"],
   clearSelection: ["Clear (Esc)", "解除 (Esc)"],
@@ -130,6 +134,8 @@ function rateClass(rate) {
   return getDefectStatus(rate).valueColor;
 }
 const NG_CLASS = "text-error font-bold";
+// process key used by the shared RecordDetailModal
+const RECORD_PROCESS_NAME = { pressDB: "Press", kensaDB: "Kensa", SRSDB: "SRS", slitDB: "Slit" };
 const WEEKDAYS_JA = ["日", "月", "火", "水", "木", "金", "土"];
 const WEEKDAYS_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function weekdayOf(date, isJa) {
@@ -348,7 +354,7 @@ function findMatches(nodes, query) {
 // ─── One table on the canvas ──────────────────────────────────────────────────
 const SpaceNode = memo(function SpaceNode({
   node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort,
-  onExportNode, exportBusy, dayList, emptyDays, metric = "qty", onMetric,
+  onExportNode, exportBusy, dayList, emptyDays, metric = "qty", onMetric, onOpenDay,
 }) {
   const ref = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -371,6 +377,8 @@ const SpaceNode = memo(function SpaceNode({
     dim: emptyDays?.has(date),
     cell: (r) => dayCellText(r, date, metric, psa),
     cls: (r) => dayCellClass(r, date, metric, psa),
+    onCell: (r) => (r.days?.[date] ? () => onOpenDay(node, r, date) : null),
+    cellTitle: L("openDay"),
   }));
   const daySumCells = (dayList ?? []).map((date) => ({
     value: daySumText(node.daySum, date, metric, psa),
@@ -651,7 +659,21 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                     title={c.title ? c.title(r) : undefined}
                     className={`truncate border-b border-b-[color:var(--border)] ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c, i)} ${c.cls ? c.cls(r) : ""}`}
                   >
-                    {c.cell(r)}
+                    {(() => {
+                      const click = c.onCell?.(r);
+                      if (!click) return c.cell(r);
+                      return (
+                        <button
+                          type="button"
+                          data-no-drag
+                          title={c.cellTitle}
+                          onClick={click}
+                          className="w-full cursor-pointer rounded-[3px] text-right underline-offset-2 hover:bg-blue-500/10 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                        >
+                          {c.cell(r)}
+                        </button>
+                      );
+                    })()}
                   </td>
                 ))}
               </tr>
@@ -1138,9 +1160,34 @@ export default function FactorySpaceView() {
     setSelectedIds(empty);
   }, []);
 
+  // Day cell drill-down: records behind the number, then one record's detail
+  const [dayTarget, setDayTarget] = useState(null);
+  const [recordDetail, setRecordDetail] = useState(null); // { record, psa, processName }
+  const modalOpenRef = useRef(false);
+  useLayoutEffect(() => {
+    modalOpenRef.current = Boolean(dayTarget || recordDetail);
+  }, [dayTarget, recordDetail]);
+  const onOpenDay = useCallback(
+    (node, row, date) => {
+      const meta = PROCESS_META[node.process];
+      setDayTarget({
+        factory: node.factory,
+        process: node.process,
+        processLabel: meta ? (isJa ? meta.ja : meta.en) : node.process,
+        sebanggo: row.sebanggo,
+        hinban: row.hinban,
+        labelHinban: row.labelHinban,
+        date,
+        psa: node.kind === "psa",
+      });
+    },
+    [isJa]
+  );
+
   // keyboard: Space (hold) pans, arrows nudge the selection, Esc clears it
   useEffect(() => {
     const typing = () => {
+      if (modalOpenRef.current) return true;
       const a = document.activeElement;
       return a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable);
     };
@@ -1288,7 +1335,7 @@ export default function FactorySpaceView() {
   // "/" focuses search
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey) return;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || modalOpenRef.current) return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement?.isContentEditable) return;
       e.preventDefault();
@@ -1679,6 +1726,7 @@ export default function FactorySpaceView() {
                 emptyDays={daily ? emptyDays : null}
                 metric={metrics[n.id] ?? "qty"}
                 onMetric={onMetric}
+                onOpenDay={onOpenDay}
               />
             );
           })}
@@ -1751,6 +1799,28 @@ export default function FactorySpaceView() {
 
         <div className="pointer-events-none absolute bottom-3 left-3 z-20 rounded bg-[var(--surface-subtle)] px-1 text-[10px] text-[var(--text-muted)]">{L("hint")}</div>
       </div>
+
+      {dayTarget && (
+        <DayRecordsModal
+          target={dayTarget}
+          isJa={isJa}
+          onClose={() => setDayTarget(null)}
+          onOpenRecord={(record) =>
+            setRecordDetail({ record, psa: dayTarget.psa, processName: RECORD_PROCESS_NAME[dayTarget.process] ?? "Press" })
+          }
+        />
+      )}
+      {recordDetail &&
+        (recordDetail.psa ? (
+          <FirstFactoryDetailModal roll={recordDetail.record} onClose={() => setRecordDetail(null)} zIndex="z-[70]" />
+        ) : (
+          <RecordDetailModal
+            record={recordDetail.record}
+            processName={recordDetail.processName}
+            onClose={() => setRecordDetail(null)}
+            zIndex="z-[70]"
+          />
+        ))}
     </div>
   );
 }
