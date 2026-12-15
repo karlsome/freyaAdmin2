@@ -87,7 +87,7 @@ const TEXT = {
   meters: ["Meters", "メートル"],
   labelHinban: ["Label", "ラベル"],
   sum: ["Total", "合計"],
-  hint: ["Scroll: zoom · Middle-drag or Space + drag: pan · Click: select (Shift adds) · Drag on empty space: select several · Drag a table: move selection · Arrow keys: nudge · Drag a factory title: move its tables", "スクロール: ズーム・中ボタン / Space + ドラッグ: 移動・クリック: 選択 (Shift で追加)・空白をドラッグ: 範囲選択・表をドラッグ: 選択中を移動・矢印キー: 微調整・工場名をドラッグ: その表を移動"],
+  hint: ["Scroll: zoom · Middle-drag or Space + drag: pan · Middle double-click: fit all · Click: select (Shift adds) · Drag on empty space: select several · Drag a table: move selection · Arrow keys: nudge · Drag a factory title: move its tables", "スクロール: ズーム・中ボタン / Space + ドラッグ: 移動・中ボタンをダブルクリック: 全体表示・クリック: 選択 (Shift で追加)・空白をドラッグ: 範囲選択・表をドラッグ: 選択中を移動・矢印キー: 微調整・工場名をドラッグ: その表を移動"],
   loadError: ["Could not load data", "データを読み込めませんでした"],
   export: ["Export", "エクスポート"],
   exporting: ["Exporting", "出力中"],
@@ -1732,11 +1732,24 @@ export default function FactorySpaceView() {
     drag.current = { ...drag.current, type: "move", starts, pins, sx: e.clientX, sy: e.clientY, moved: false };
   };
 
+  const lastMiddleDown = useRef({ t: 0, x: 0, y: 0 });
   const onPointerDown = (e) => {
     const el = containerRef.current;
     const isMiddle = e.button === 1;
     const isLeft = e.button === 0;
     if (!isMiddle && !isLeft) return;
+    // middle-button double click -> Fit all (a pan still starts on the first press)
+    if (isMiddle) {
+      const now = performance.now();
+      const last = lastMiddleDown.current;
+      lastMiddleDown.current = { t: now, x: e.clientX, y: e.clientY };
+      if (now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6) {
+        e.preventDefault();
+        lastMiddleDown.current = { t: 0, x: 0, y: 0 };
+        fitAll();
+        return;
+      }
+    }
     const capture = () => {
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
