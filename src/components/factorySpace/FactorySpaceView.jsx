@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { clearRequiredPlanCache, fetchFactorySpaceSummary, fetchMasterFactories, fetchRequiredPlan, query as dbQuery } from "../../services/api";
 import MasterProductDetailModal from "../MasterProductDetailModal";
 import { syncProductPlanMonths } from "../../utils/excelProductPlan";
@@ -62,6 +63,26 @@ const TEXT = {
   today: ["Today", "今日"],
   thisWeek: ["This week", "今週"],
   hideFactory: ["Hide this factory's tables", "この工場の表を隠す"],
+  tmFreeze: ["Freeze", "固定"],
+  tmFreezeCols: ["Freeze columns up to \"{c}\"", "「{c}」までの列を固定"],
+  tmFreezeRows: ["Freeze the header + first {n} rows", "見出し＋先頭 {n} 行を固定"],
+  tmUnfreezeCols: ["Unfreeze columns", "列の固定を解除"],
+  tmUnfreezeRows: ["Unfreeze rows", "行の固定を解除"],
+  tmNoScrollX: ["Takes effect when the table scrolls sideways: drag its right edge to make it narrower", "表が横にスクロールすると効きます（右端をドラッグして狭く）"],
+  tmNoScrollY: ["Takes effect when the table scrolls: drag its bottom edge to make it shorter", "表がスクロールすると効きます（下端をドラッグして低く）"],
+  tmCopy: ["Copy", "コピー"],
+  tmCopySel: ["Copy selection ({n} cells)", "選択範囲をコピー（{n} セル）"],
+  tmCopyRow: ["Copy row", "行をコピー"],
+  tmCopyCol: ["Copy column \"{c}\"", "「{c}」列をコピー"],
+  tmCopyTable: ["Copy table (with headers and total)", "表全体をコピー（見出し・合計つき）"],
+  tmColumns: ["Columns", "列"],
+  tmHideCol: ["Hide column \"{c}\"", "「{c}」列を隠す"],
+  tmHideDays: ["Hide all \"{g}\" day columns", "「{g}」の日別列をすべて隠す"],
+  tmShowDays: ["Show \"{g}\" day columns", "「{g}」の日別列を表示"],
+  tmShowCol: ["Show \"{c}\"", "「{c}」を表示"],
+  tmShowAll: ["Show all hidden columns", "隠した列をすべて表示"],
+  tmDays: ["Days", "日別"],
+  tmNoHideFlex: ["This column sets the table width", "この列は表の幅を決める列です"],
   showFactory: ["Show this factory's tables", "この工場の表を表示"],
   zoomFactory: ["Zoom to this factory", "この工場へ移動"],
   showAll: ["Show all", "すべて表示"],
@@ -243,8 +264,11 @@ function estimateHeight(node) {
 
 // Column sizing: the key a column's width is saved under (all day columns share one).
 const DAY_COL_KEY = "day";
+// 品番 (flex) column: its narrowest width while the table scrolls sideways (not part of the table width)
+const FLEX_COL_KEY = "__flex";
 const MIN_COL_W = 28;
 const MIN_FLEX_W = 56; // 品番 column
+const MIN_TABLE_W = 260; // a table can be dragged this narrow (its columns then scroll sideways)
 function colSizeKey(c) {
   return /^(day|req|made):/.test(c.sortKey || "") ? DAY_COL_KEY : c.sortKey;
 }
@@ -252,6 +276,7 @@ function colSizeKey(c) {
 function colDeltaSum(node, cols, daily, dayCount) {
   let sum = 0;
   Object.entries(cols || {}).forEach(([k, d]) => {
+    if (k === FLEX_COL_KEY) return;
     if (k === DAY_COL_KEY) {
       if (daily) sum += node.kind === "plan" ? d * 2 * (node.planDays?.length ?? dayCount) : d * dayCount;
     } else sum += d;
@@ -655,7 +680,7 @@ function findMatches(nodes, query) {
 const SpaceNode = memo(function SpaceNode({
   node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort,
   onExportNode, exportBusy, dayList, emptyDays, metric = "qty", onMetric, onOpenDay, unsyncedDays,
-  cellSel, copyRef, onOpenProduct, onSelStats,
+  cellSel, copyRef, onOpenProduct, onSelStats, onTableView, onHiddenWidth, onCopyText,
 }) {
   const ref = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -691,7 +716,7 @@ const SpaceNode = memo(function SpaceNode({
       : "",
   }));
   const fixedH = node.fixedH ?? null;
-  const tableProps = { cols: node.cols, fixedH: Boolean(fixedH), cellSel, copyRef, isJa, onSelStats };
+  const tableProps = { cols: node.cols, fixedH: Boolean(fixedH), cellSel, copyRef, isJa, onSelStats, nodeId: node.id, view: node.tableView, onTableView, onHiddenWidth, onCopyText };
   // 背番号 / 品番 open the masterDB product record
   const productCell = { onCell: (r) => () => onOpenProduct(node.factory, r), cellTitle: L("openProduct") };
   const metricOptions = psa
@@ -1071,10 +1096,89 @@ function NodeExportMenu({ open, setOpen, busy, title, onExport }) {
   );
 }
 
-function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey, sort, onSort, cols, fixedH, cellSel, copyRef, isJa, onSelStats }) {
+// Frozen cells cover what scrolls under them: opaque background + the row / selection tint.
+const TINT = {
+  active: "linear-gradient(rgba(251,191,36,0.4),rgba(251,191,36,0.4))",
+  matched: "linear-gradient(rgba(252,211,77,0.25),rgba(252,211,77,0.25))",
+  selected: "linear-gradient(rgba(59,130,246,0.2),rgba(59,130,246,0.2))",
+};
+const EDGE = "var(--border-strong, var(--border))";
+const colKeyOf = (c) => c.sortKey || `label:${c.label}`;
+// all day columns of one kind ("day", "req", "made") hide together under this key
+const dayGroupOf = (c) => (colSizeKey(c) === DAY_COL_KEY ? `days:${String(c.sortKey).split(":")[0]}` : null);
+const headerTextOf = (c) => [c.groupLabel, c.label, c.sub].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+// numbers without thousands commas so Excel reads them as numbers
+const copyValue = (t) => {
+  const n = cellNumber(t);
+  return n != null && !String(t).endsWith("%") ? String(n) : String(t ?? "").replace(/[\t\n]/g, " ");
+};
+
+function NodeTable({
+  columns: allColumns, rows: rawRows, sumCells: allSumCells, matchedRows, activeRowKey, sort, onSort, cols, fixedH,
+  cellSel, copyRef, isJa, onSelStats, nodeId, view, onTableView, onHiddenWidth, onCopyText,
+}) {
   const rows = useMemo(() => sortRows(rawRows, sort), [rawRows, sort]);
   const L = (k) => TEXT[k][isJa ? 1 : 0];
   const colW = (c) => (c.width != null ? Math.max(MIN_COL_W, c.width + (cols?.[colSizeKey(c)] ?? 0)) : undefined);
+
+  // hidden columns (the 品番 / flex column can't be hidden: it carries the table width)
+  const hidden = new Set(view?.hidden ?? []);
+  const isHidden = (c) => c.width != null && (hidden.has(colKeyOf(c)) || (dayGroupOf(c) != null && hidden.has(dayGroupOf(c))));
+  const columns = allColumns.filter((c) => !isHidden(c));
+  const hiddenPx = allColumns.reduce((s, c) => (isHidden(c) ? s + colW(c) : s), 0);
+  useEffect(() => {
+    onHiddenWidth?.(nodeId, hiddenPx);
+  }, [onHiddenWidth, nodeId, hiddenPx]);
+  // total row: spans re-counted over the visible columns
+  const sumCells = [];
+  {
+    let pos = 0;
+    allSumCells.forEach((cell) => {
+      const span = cell.span ?? 1;
+      const shown = allColumns.slice(pos, pos + span).filter((c) => !isHidden(c));
+      if (shown.length) sumCells.push({ ...cell, span: shown.length, first: columns.indexOf(shown[0]) });
+      pos += span;
+    });
+  }
+  // narrowest the columns allow; a narrower table scrolls sideways
+  const flexMin = Math.max(MIN_COL_W, MIN_FLEX_W + (cols?.[FLEX_COL_KEY] ?? 0));
+  const minTableW = columns.reduce((s, c) => s + (c.width != null ? colW(c) : flexMin), 0);
+
+  // frozen columns / rows (default: the first two columns, 背番号 + 品番)
+  const fz = view?.freeze ?? null;
+  let freezeN = columns.length > 3 ? 2 : 0;
+  if (fz) {
+    const idx = fz.col ? columns.findIndex((c) => colKeyOf(c) === fz.col) : -1;
+    freezeN = !fz.col ? 0 : idx >= 0 ? idx + 1 : Math.min(fz.n ?? 0, columns.length);
+  }
+  freezeN = Math.max(0, Math.min(freezeN, columns.length - 1));
+  const freezeRows = Math.max(0, Math.min(fz?.rows ?? 0, rows.length));
+  const tableRef = useRef(null);
+  const [geo, setGeo] = useState({ lefts: [], headH: HEADER_H });
+  const visSig = columns.map(colKeyOf).join("|");
+  useEffect(() => {
+    const t = tableRef.current;
+    if (!t || typeof ResizeObserver === "undefined") return undefined;
+    const measure = () => {
+      const ths = [...t.querySelectorAll("thead tr:last-child th")];
+      const lefts = [];
+      let x = 0;
+      for (let i = 0; i < freezeN; i += 1) {
+        lefts.push(x);
+        x += ths[i]?.offsetWidth ?? 0;
+      }
+      const headH = t.tHead?.offsetHeight ?? HEADER_H;
+      setGeo((g) => (g.headH === headH && g.lefts.length === lefts.length && g.lefts.every((v, i) => v === lefts[i]) ? g : { lefts, headH }));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(t);
+    t.querySelectorAll("thead tr:last-child th").forEach((th, i) => { if (i <= freezeN) ro.observe(th); });
+    return () => ro.disconnect();
+  }, [freezeN, visSig]);
+  const frozenCol = (ci) => ci < freezeN;
+  const lastFrozenShadow = (ci) => (freezeN > 0 && ci === freezeN - 1 ? `inset -1px 0 0 ${EDGE}` : null);
+  const shadows = (...list) => list.filter(Boolean).join(", ") || undefined;
+
   const colgroup = (
     <colgroup>
       {columns.map((c, i) => <col key={i} style={c.width != null ? { width: colW(c) } : undefined} />)}
@@ -1092,7 +1196,7 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
     return typeof v === "string" || typeof v === "number" ? String(v) : "";
   };
 
-  // cell selection (rows in the order shown)
+  // cell selection (rows in the order shown, visible columns)
   const sel = cellSel
     ? {
         r1: Math.min(cellSel.a.r, cellSel.b.r),
@@ -1118,14 +1222,13 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
           numbers += 1;
           sum += n;
         }
-        // numbers without thousands commas so Excel reads them as numbers
-        line.push(n != null && !t.endsWith("%") ? String(n) : t.replace(/[\t\n]/g, " "));
+        line.push(copyValue(t));
       }
       lines.push(line.join("\t"));
     }
     return { text: lines.join("\n"), sum, count, numbers, cells: (sel.r2 - sel.r1 + 1) * (sel.c2 - sel.c1 + 1) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel?.r1, sel?.r2, sel?.c1, sel?.c2, rows, columns]);
+  }, [sel?.r1, sel?.r2, sel?.c1, sel?.c2, rows, visSig]);
   useLayoutEffect(() => {
     if (!copyRef || !selInfo) return undefined;
     const entry = { text: selInfo.text };
@@ -1137,51 +1240,175 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
     };
   }, [copyRef, selInfo, onSelStats]);
 
-  const sumTable = (
-    <table className="w-full flex-shrink-0 table-fixed text-[11px] font-mono border-t-2 border-[color:var(--border-strong,var(--border))]">
-      {colgroup}
-      <tbody>
-        <tr className="font-bold text-[var(--text-primary)]" style={{ height: ROW_H + 2 }}>
-          {sumCells.map((cell, i) => {
-            const first = sumCells.slice(0, i).reduce((n, c) => n + (c.span ?? 1), 0);
-            const last = first + (cell.span ?? 1) === columns.length;
-            return (
-              <td
-                key={i}
-                colSpan={cell.span}
-                className={`truncate ${first === 0 ? "pl-3 text-left" : "pl-1.5 text-right"} ${last ? "pr-3" : "pr-1.5"} ${colCls(columns[first] ?? {}, first)} ${cell.cls ?? ""}`}
-              >
-                {cell.value}
-              </td>
-            );
-          })}
-        </tr>
-      </tbody>
-    </table>
+  // ── right-click menu: freeze, copy, hide columns ──
+  const [menu, setMenu] = useState(null); // { x, y, ci, ri, canX, canY }
+  useEffect(() => {
+    if (!menu) return undefined;
+    const close = (e) => {
+      if (e.type === "keydown" && e.key !== "Escape") return;
+      if (e.type === "pointerdown" && e.target.closest?.("[data-table-menu]")) return;
+      setMenu(null);
+    };
+    window.addEventListener("pointerdown", close, true);
+    window.addEventListener("keydown", close, true);
+    window.addEventListener("wheel", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("pointerdown", close, true);
+      window.removeEventListener("keydown", close, true);
+      window.removeEventListener("wheel", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [menu]);
+  const onContextMenu = (e) => {
+    const td = e.target.closest("td[data-c]");
+    const th = td ? null : e.target.closest("th[data-ci]");
+    if (!td && !th) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const sc = e.currentTarget;
+    setMenu({
+      x: e.clientX,
+      y: e.clientY,
+      ci: Number(td ? td.getAttribute("data-c") : th.getAttribute("data-ci")),
+      ri: td ? Number(td.getAttribute("data-r")) : null,
+      canX: sc.scrollWidth > sc.clientWidth + 1,
+      canY: sc.scrollHeight > sc.clientHeight + 1,
+    });
+  };
+  const copyLines = (lines) => onCopyText?.(lines.map((l) => l.join("\t")).join("\n"));
+  const sumLine = () => {
+    const line = columns.map(() => "");
+    sumCells.forEach((cell) => { if (cell.first >= 0) line[cell.first] = copyValue(typeof cell.value === "string" || typeof cell.value === "number" ? String(cell.value) : ""); });
+    return line;
+  };
+  const menuItems = (() => {
+    if (!menu) return [];
+    const c = columns[menu.ci];
+    if (!c) return [];
+    const label = headerTextOf(c) || "—";
+    const out = [];
+    const curCol = freezeN > 0 ? colKeyOf(columns[freezeN - 1]) : null;
+    const setFreeze = (patch) => onTableView?.(nodeId, { freeze: { col: curCol, n: freezeN, rows: freezeRows, ...patch } });
+    // freeze
+    out.push({ head: L("tmFreeze") });
+    if (menu.ci < columns.length - 1 && freezeN !== menu.ci + 1) {
+      out.push({ icon: "view_column", text: L("tmFreezeCols").replace("{c}", label), note: menu.canX ? null : L("tmNoScrollX"), run: () => setFreeze({ col: colKeyOf(c), n: menu.ci + 1 }) });
+    }
+    if (menu.ri != null && freezeRows !== menu.ri + 1) {
+      out.push({ icon: "table_rows", text: L("tmFreezeRows").replace("{n}", String(menu.ri + 1)), note: menu.canY ? null : L("tmNoScrollY"), run: () => setFreeze({ rows: menu.ri + 1 }) });
+    }
+    if (freezeN > 0) out.push({ icon: "close", text: L("tmUnfreezeCols"), run: () => setFreeze({ col: null, n: 0 }) });
+    if (freezeRows > 0) out.push({ icon: "close", text: L("tmUnfreezeRows"), run: () => setFreeze({ rows: 0 }) });
+    // copy
+    out.push({ head: L("tmCopy") });
+    if (selInfo) out.push({ icon: "content_copy", text: L("tmCopySel").replace("{n}", String(selInfo.cells)), run: () => onCopyText?.(selInfo.text) });
+    if (menu.ri != null) out.push({ icon: "content_copy", text: L("tmCopyRow"), run: () => copyLines([columns.map((cc) => copyValue(textOf(cc, rows[menu.ri])))]) });
+    out.push({ icon: "content_copy", text: L("tmCopyCol").replace("{c}", label), run: () => copyLines([[headerTextOf(c)], ...rows.map((r) => [copyValue(textOf(c, r))])]) });
+    out.push({
+      icon: "table",
+      text: L("tmCopyTable"),
+      run: () => copyLines([columns.map(headerTextOf), ...rows.map((r) => columns.map((cc) => copyValue(textOf(cc, r)))), ...(sumCells.length ? [sumLine()] : [])]),
+    });
+    // columns
+    out.push({ head: L("tmColumns") });
+    const visibleFixed = columns.filter((cc) => cc.width != null).length;
+    if (c.width != null && visibleFixed > 1) {
+      out.push({ icon: "visibility_off", text: L("tmHideCol").replace("{c}", label), run: () => onTableView?.(nodeId, { hidden: [...hidden, colKeyOf(c)] }) });
+      const g = dayGroupOf(c);
+      if (g && columns.filter((cc) => dayGroupOf(cc) === g).length > 1) {
+        out.push({ icon: "visibility_off", text: L("tmHideDays").replace("{g}", c.groupLabel || L("tmDays")), run: () => onTableView?.(nodeId, { hidden: [...hidden, g] }) });
+      }
+    } else if (c.width == null) {
+      out.push({ icon: "visibility_off", text: L("tmHideCol").replace("{c}", label), disabled: true, note: L("tmNoHideFlex") });
+    }
+    // hidden columns of this table that exist in the current view
+    const shownBack = [];
+    [...hidden].forEach((k) => {
+      if (k.startsWith("days:")) {
+        const any = allColumns.find((cc) => dayGroupOf(cc) === k);
+        if (any) shownBack.push({ key: k, text: L("tmShowDays").replace("{g}", any.groupLabel || L("tmDays")) });
+      } else {
+        const cc = allColumns.find((x) => colKeyOf(x) === k);
+        if (cc) shownBack.push({ key: k, text: L("tmShowCol").replace("{c}", headerTextOf(cc)) });
+      }
+    });
+    shownBack.slice(0, 8).forEach((s) => out.push({ icon: "visibility", text: s.text, run: () => onTableView?.(nodeId, { hidden: [...hidden].filter((k) => k !== s.key) }) }));
+    if (hidden.size > 1 || shownBack.length > 8) out.push({ icon: "visibility", text: L("tmShowAll"), run: () => onTableView?.(nodeId, { hidden: [] }) });
+    return out;
+  })();
+  const menuEl = menu && menuItems.length > 0 && createPortal(
+    <div
+      data-table-menu=""
+      role="menu"
+      className="fixed z-[80] w-64 rounded-[8px] border border-[var(--border)] bg-[var(--surface-raised,var(--surface))] py-1 text-[12px] shadow-xl"
+      style={{
+        left: menu.x > window.innerWidth - 270 ? Math.max(4, menu.x - 256) : menu.x,
+        ...(menu.y > window.innerHeight * 0.55 ? { bottom: window.innerHeight - menu.y } : { top: menu.y }),
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {menuItems.map((it, i) =>
+        it.head ? (
+          <div key={i} className={`px-3 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] ${i > 0 ? "mt-1 border-t border-[var(--border)]" : ""}`}>
+            {it.head}
+          </div>
+        ) : (
+          <button
+            key={i}
+            type="button"
+            role="menuitem"
+            disabled={it.disabled}
+            onClick={() => { setMenu(null); it.run?.(); }}
+            className="flex w-full items-start gap-2 px-3 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:cursor-default disabled:text-[var(--text-muted)] disabled:hover:bg-transparent"
+          >
+            <span className="material-symbols-outlined mt-px text-[var(--text-muted)]" style={{ fontSize: 15 }}>{it.icon}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{it.text}</span>
+              {it.note && <span className="block text-[10px] leading-snug text-[var(--text-muted)]">{it.note}</span>}
+            </span>
+          </button>
+        )
+      )}
+    </div>,
+    document.body
   );
+
+  // header group row: group cells span their columns; other columns get one cell each (so they can freeze)
+  const groupCells = columns.some((c) => c.group)
+    ? columns.reduce((cells, c, i) => {
+        const last = cells[cells.length - 1];
+        if (last && c.group && last.group === c.group) last.span += 1;
+        else cells.push({ group: c.group, label: c.groupLabel, cls: c.groupCls, span: 1, first: i });
+        return cells;
+      }, [])
+    : null;
 
   return (
     <div className={fixedH ? "mb-2 flex min-h-0 flex-1 flex-col" : "mb-2"}>
-      <div data-space-scroll="" className={fixedH ? "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" : ""}>
-        <table className="w-full table-fixed text-[11px] font-mono">
+      <div
+        data-space-scroll=""
+        onContextMenu={onContextMenu}
+        className={`overflow-x-auto ${fixedH ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : "overflow-y-hidden"}`}
+      >
+        <table ref={tableRef} className="w-full table-fixed text-[11px] font-mono" style={{ minWidth: minTableW }}>
           {colgroup}
-          <thead className={fixedH ? "sticky top-0 z-[2] bg-[var(--surface)]" : ""}>
-            {columns.some((c) => c.group) && (
+          <thead className="sticky top-0 z-[3] bg-[var(--surface)]">
+            {groupCells && (
               <tr className="text-[9px] font-bold tracking-wider" style={{ height: 20 }}>
-                {columns.reduce((cells, c, i) => {
-                  const last = cells[cells.length - 1];
-                  if (last && c.group && last.group === c.group) last.span += 1;
-                  else cells.push({ group: c.group, label: c.groupLabel, cls: c.groupCls, span: 1, first: i });
-                  return cells;
-                }, []).map((g) => (
-                  <th
-                    key={g.first}
-                    colSpan={g.span}
-                    className={`${g.group ? `${g.cls} border-l border-l-[color:var(--border-strong,var(--border))] text-center` : ""} truncate px-1`}
-                  >
-                    {g.label || ""}
-                  </th>
-                ))}
+                {groupCells.map((g) => {
+                  const sticky = !g.group && frozenCol(g.first);
+                  return (
+                    <th
+                      key={g.first}
+                      colSpan={g.span}
+                      className={`${g.group ? `${g.cls} border-l border-l-[color:var(--border-strong,var(--border))] text-center` : ""} truncate px-1`}
+                      style={sticky ? { position: "sticky", left: geo.lefts[g.first] ?? 0, zIndex: 2, background: "var(--surface)", boxShadow: lastFrozenShadow(g.first) ?? undefined } : undefined}
+                    >
+                      {g.label || ""}
+                    </th>
+                  );
+                })}
               </tr>
             )}
             <tr className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]" style={{ height: HEADER_H }}>
@@ -1189,10 +1416,11 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                 const active = sort?.key === c.sortKey;
                 return (
                   <th
-                    key={i}
+                    key={colKeyOf(c) + i}
                     data-ci={i}
                     data-flex-col={c.width == null ? "" : undefined}
                     className={`relative font-semibold border-b border-b-[color:var(--border-strong,var(--border))] ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c, i)}`}
+                    style={frozenCol(i) ? { position: "sticky", left: geo.lefts[i] ?? 0, zIndex: 2, background: "var(--surface)", boxShadow: lastFrozenShadow(i) ?? undefined } : undefined}
                   >
                     <button
                       type="button"
@@ -1231,45 +1459,91 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
             </tr>
           </thead>
           <tbody>
-            {rows.map((r, ri) => (
-              <tr
-                key={r.key}
-                data-space-row={r.key}
-                style={{ height: ROW_H }}
-                className={rowClass(matchedRows?.has(r.key), activeRowKey === r.key)}
-              >
-                {columns.map((c, i) => (
-                  <td
-                    key={i}
-                    data-r={ri}
-                    data-c={i}
-                    title={c.title ? c.title(r) : undefined}
-                    className={`truncate cursor-cell border-b border-b-[color:var(--border)] ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c, i)} ${c.cls ? c.cls(r) : ""} ${
-                      inSel(ri, i) ? "!bg-blue-500/20" : ""
-                    }`}
-                  >
-                    {(() => {
-                      const click = c.onCell?.(r);
-                      if (!click) return c.cell(r);
-                      return (
-                        <button
-                          type="button"
-                          title={c.cellTitle}
-                          onClick={click}
-                          className={`w-full cursor-pointer truncate rounded-[3px] ${c.right ? "text-right" : "text-left"} underline-offset-2 hover:bg-blue-500/10 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500`}
-                        >
-                          {c.cell(r)}
-                        </button>
-                      );
-                    })()}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {rows.map((r, ri) => {
+              const rowFrozen = ri < freezeRows;
+              const tint = activeRowKey === r.key ? TINT.active : matchedRows?.has(r.key) ? TINT.matched : null;
+              return (
+                <tr
+                  key={r.key}
+                  data-space-row={r.key}
+                  style={{ height: ROW_H }}
+                  className={rowClass(matchedRows?.has(r.key), activeRowKey === r.key)}
+                >
+                  {columns.map((c, i) => {
+                    const colFrozen = frozenCol(i);
+                    const stuck = colFrozen || rowFrozen;
+                    const selected = inSel(ri, i);
+                    const style = stuck
+                      ? {
+                          position: "sticky",
+                          ...(colFrozen ? { left: geo.lefts[i] ?? 0 } : {}),
+                          ...(rowFrozen ? { top: geo.headH + ri * ROW_H } : {}),
+                          zIndex: colFrozen && rowFrozen ? 2 : 1,
+                          backgroundColor: c.dim ? "var(--surface-subtle)" : "var(--surface)",
+                          backgroundImage: selected ? TINT.selected : tint ?? undefined,
+                          boxShadow: shadows(colFrozen && lastFrozenShadow(i), rowFrozen && ri === freezeRows - 1 && `inset 0 -1px 0 ${EDGE}`),
+                        }
+                      : undefined;
+                    return (
+                      <td
+                        key={colKeyOf(c) + i}
+                        data-r={ri}
+                        data-c={i}
+                        title={c.title ? c.title(r) : undefined}
+                        style={style}
+                        className={`truncate cursor-cell border-b border-b-[color:var(--border)] ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c, i)} ${c.cls ? c.cls(r) : ""} ${
+                          selected && !stuck ? "!bg-blue-500/20" : ""
+                        }`}
+                      >
+                        {(() => {
+                          const click = c.onCell?.(r);
+                          if (!click) return c.cell(r);
+                          return (
+                            <button
+                              type="button"
+                              title={c.cellTitle}
+                              onClick={click}
+                              className={`w-full cursor-pointer truncate rounded-[3px] ${c.right ? "text-right" : "text-left"} underline-offset-2 hover:bg-blue-500/10 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500`}
+                            >
+                              {c.cell(r)}
+                            </button>
+                          );
+                        })()}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
           </tbody>
+          {sumCells.length > 0 && (
+            <tfoot className="sticky bottom-0 z-[3]">
+              <tr className="font-bold text-[var(--text-primary)]" style={{ height: ROW_H + 2 }}>
+                {sumCells.map((cell, i) => {
+                  const first = cell.first;
+                  const last = first + cell.span === columns.length;
+                  const colFrozen = frozenCol(first);
+                  return (
+                    <td
+                      key={i}
+                      colSpan={cell.span > 1 ? cell.span : undefined}
+                      className={`truncate ${first === 0 ? "pl-3 text-left" : "pl-1.5 text-right"} ${last ? "pr-3" : "pr-1.5"} ${colCls(columns[first] ?? {}, first)} ${cell.cls ?? ""}`}
+                      style={{
+                        backgroundColor: columns[first]?.dim ? "var(--surface-subtle)" : "var(--surface)",
+                        boxShadow: shadows(`inset 0 2px 0 ${EDGE}`, colFrozen && lastFrozenShadow(first + cell.span - 1)),
+                        ...(colFrozen ? { position: "sticky", left: geo.lefts[first] ?? 0, zIndex: 2 } : {}),
+                      }}
+                    >
+                      {cell.value}
+                    </td>
+                  );
+                })}
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
-      {sumTable}
+      {menuEl}
     </div>
   );
 }
@@ -1457,17 +1731,25 @@ export default function FactorySpaceView() {
     });
   }, []);
   const factories = useMemo(() => allFactories.filter((f) => !hiddenFactories.has(f)), [allFactories, hiddenFactories]);
+  // width of each table's hidden columns (reported by the table) -> the table narrows by it
+  const [hiddenW, setHiddenW] = useState({});
+  const hiddenWRef = useRef(hiddenW);
+  useEffect(() => { hiddenWRef.current = hiddenW; }, [hiddenW]);
+  const onHiddenWidth = useCallback((id, px) => setHiddenW((prev) => ((prev[id] || 0) === px ? prev : { ...prev, [id]: px })), []);
   const nodes = useMemo(
     () => rawNodes.filter((n) => !hiddenFactories.has(n.factory)).map((n) => {
       const sz = sizes[n.id];
-      if (!sz || n.kind === "empty") return n;
-      const m = sz[sizeMode] || {};
-      const hasCols = sz.cols && Object.keys(sz.cols).length > 0;
-      if (m.w == null && m.h == null && !hasCols) return n;
-      const width = Math.round((m.w ?? n.width) + colDeltaSum(n, sz.cols, daily, dayCount));
-      return { ...n, defaultWidth: n.width, width, fixedH: m.h ?? null, cols: sz.cols };
+      const hw = hiddenW[n.id] || 0;
+      if ((!sz && !hw) || n.kind === "empty") return n;
+      const m = sz?.[sizeMode] || {};
+      const hasCols = sz?.cols && Object.keys(sz.cols).length > 0;
+      // freeze + hidden columns (right-click menu)
+      const tableView = sz && (sz.freeze || sz.hidden?.length) ? { freeze: sz.freeze ?? null, hidden: sz.hidden ?? [] } : null;
+      if (m.w == null && m.h == null && !hasCols && !tableView && !hw) return n;
+      const width = Math.max(MIN_TABLE_W, Math.round((m.w ?? n.width) + colDeltaSum(n, sz?.cols, daily, dayCount) - hw));
+      return { ...n, defaultWidth: n.width, width, fixedH: m.h ?? null, cols: sz?.cols, tableView };
     }),
-    [rawNodes, hiddenFactories, sizes, sizeMode, daily, dayCount]
+    [rawNodes, hiddenFactories, hiddenW, sizes, sizeMode, daily, dayCount]
   );
   useEffect(() => {
     const t = setTimeout(() => writeJson(SIZE_KEY, sizes), 300);
@@ -1643,7 +1925,18 @@ export default function FactorySpaceView() {
       // over a table with hidden rows the wheel scrolls it (Cmd/Ctrl + wheel still zooms)
       if (!e.ctrlKey && !e.metaKey) {
         const sc = e.target.closest?.("[data-space-scroll]");
-        if (sc && sc.scrollHeight > sc.clientHeight + 1) return;
+        if (sc) {
+          const sideways = e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY);
+          if (sideways && sc.scrollWidth > sc.clientWidth + 1) {
+            // Shift + wheel on a mouse sends deltaY: turn it into a sideways scroll
+            if (!e.deltaX) {
+              e.preventDefault();
+              sc.scrollLeft += e.deltaY;
+            }
+            return;
+          }
+          if (!sideways && sc.scrollHeight > sc.clientHeight + 1) return;
+        }
       }
       e.preventDefault();
       clearTimeout(animTimer.current);
@@ -1716,6 +2009,14 @@ export default function FactorySpaceView() {
     });
   }, []);
 
+  const onTableView = useCallback((id, patch) => setNodeSize(id, () => ({
+    ...(patch.freeze !== undefined ? { freeze: patch.freeze } : {}),
+    ...(patch.hidden !== undefined ? { hidden: patch.hidden } : {}),
+  })), [setNodeSize]);
+  const onCopyText = useCallback((text) => {
+    navigator.clipboard?.writeText(text).then(() => setCopied(true)).catch(() => {});
+  }, []);
+
   const bringToFront = (ids) => {
     zCounter.current += 1;
     const z = zCounter.current;
@@ -1783,23 +2084,35 @@ export default function FactorySpaceView() {
           minW: node.width - Math.max(0, flexPx - MIN_FLEX_W),
           natural,
           minH: Math.min(minH, natural),
-          colDelta: colDeltaSum(node, sizesRef.current[id]?.cols, daily, dayCount),
+          colDelta: colDeltaSum(node, sizesRef.current[id]?.cols, daily, dayCount) - (hiddenWRef.current[id] || 0),
         };
+        // the table's own edges may go narrower than its columns (they scroll sideways then);
+        // the 品番 edge still stops at the narrowest 品番
+        if (resEl) base.minW = Math.min(base.minW, MIN_TABLE_W);
         // double-click a column edge: fit the column to its widest value
+        // while the table scrolls sideways the 品番 edge sizes 品番 itself (not the table)
+        const sideways = Boolean(scrollEl && scrollEl.scrollWidth > scrollEl.clientWidth + 1);
+        const keyOf = (el) => el.getAttribute("data-col-resize") || (sideways ? FLEX_COL_KEY : "");
+        const w0Of = (el) => (el.getAttribute("data-col-resize") ? Number(el.getAttribute("data-col-w0")) || 0 : MIN_FLEX_W);
         const handleKey = colEl ? `${id}|${colEl.getAttribute("data-col-index")}` : null;
         const now = Date.now();
         if (handleKey && lastHandleDown.current.key === handleKey && now - lastHandleDown.current.t < 350) {
           lastHandleDown.current = { key: null, t: 0 };
           const ci = colEl.getAttribute("data-col-index");
           let fit = 0;
-          handleNode.querySelectorAll(`td[data-c="${ci}"]`).forEach((td) => { fit = Math.max(fit, td.scrollWidth); });
+          handleNode.querySelectorAll(`td[data-c="${ci}"]`).forEach((td) => {
+            // a clickable cell's button cuts its own text short: measure the button's content
+            const b = td.querySelector("button");
+            const padX = td.offsetWidth - td.clientWidth + (parseFloat(getComputedStyle(td).paddingLeft) || 0) + (parseFloat(getComputedStyle(td).paddingRight) || 0);
+            fit = Math.max(fit, td.scrollWidth, b ? b.scrollWidth + padX : 0);
+          });
           const th = handleNode.querySelector(`th[data-ci="${ci}"]`);
           const btn = th?.querySelector("button");
           if (th && btn) fit = Math.max(fit, btn.scrollWidth + (th.offsetWidth - th.clientWidth) + 14);
           fit = Math.ceil(fit + 4);
-          const key = colEl.getAttribute("data-col-resize");
+          const key = keyOf(colEl);
           if (key) {
-            const w0 = Number(colEl.getAttribute("data-col-w0")) || 0;
+            const w0 = w0Of(colEl);
             setNodeSize(id, (cur) => ({ cols: { ...cur.cols, [key]: Math.max(MIN_COL_W, fit) - w0 } }));
           } else {
             const w = Math.max(base.minW, base.w0 + (Math.max(MIN_FLEX_W, fit) - flexPx));
@@ -1809,13 +2122,13 @@ export default function FactorySpaceView() {
         }
         if (handleKey) lastHandleDown.current = { key: handleKey, t: now };
         capture();
-        const colKey = colEl?.getAttribute("data-col-resize");
+        const colKey = colEl ? keyOf(colEl) : "";
         if (colEl && colKey) {
           drag.current = {
             ...base,
             type: "col",
             key: colKey,
-            cw0: Number(colEl.getAttribute("data-col-w0")) || 0,
+            cw0: w0Of(colEl),
             start: sizesRef.current[id]?.cols?.[colKey] ?? 0,
           };
         } else {
@@ -2678,6 +2991,9 @@ export default function FactorySpaceView() {
                 copyRef={copyRef}
                 onOpenProduct={onOpenProduct}
                 onSelStats={setSelStats}
+                onTableView={onTableView}
+                onHiddenWidth={onHiddenWidth}
+                onCopyText={onCopyText}
               />
             );
           })}
