@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { clearRequiredPlanCache, fetchFactorySpaceSummary, fetchMasterFactories, fetchRequiredPlan } from "../../services/api";
+import { clearRequiredPlanCache, fetchFactorySpaceSummary, fetchMasterFactories, fetchRequiredPlan, query as dbQuery } from "../../services/api";
+import MasterProductDetailModal from "../MasterProductDetailModal";
 import { syncProductPlanMonths } from "../../utils/excelProductPlan";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf, sortRows, withSort, dayMetricValue } from "../../utils/factorySpaceExport";
@@ -93,6 +94,9 @@ const TEXT = {
   qty: ["Qty", "数量"],
   showInDays: ["Day cells show", "日別セルの表示"],
   openDay: ["Show the records for this day", "この日のレコードを表示"],
+  openProduct: ["Show the product record (masterDB)", "製品レコードを表示 (masterDB)"],
+  productMissing: ["Not found in masterDB", "masterDBに見つかりません"],
+  productLoading: ["Loading product…", "製品を読み込み中…"],
   openTotal: ["Show the records behind this total", "合計のレコードを表示"],
   required: ["Required", "必要数"],
   requiredExcel: ["Required (Noda / Excel 生産)", "必要数 (野田 / Excel 生産)"],
@@ -599,7 +603,7 @@ function findMatches(nodes, query) {
 const SpaceNode = memo(function SpaceNode({
   node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort,
   onExportNode, exportBusy, dayList, emptyDays, metric = "qty", onMetric, onOpenDay, unsyncedDays,
-  cellSel, copyRef,
+  cellSel, copyRef, onOpenProduct,
 }) {
   const ref = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -636,6 +640,8 @@ const SpaceNode = memo(function SpaceNode({
   }));
   const fixedH = node.fixedH ?? null;
   const tableProps = { cols: node.cols, fixedH: Boolean(fixedH), cellSel, copyRef, isJa };
+  // 背番号 / 品番 open the masterDB product record
+  const productCell = { onCell: (r) => () => onOpenProduct(node.factory, r), cellTitle: L("openProduct") };
   const metricOptions = psa
     ? [["qty", "m"], ["rolls", L("rolls")]]
     : [["qty", L("qty")], ["ng", "NG"], ["rate", L("rate")]];
@@ -732,8 +738,8 @@ const SpaceNode = memo(function SpaceNode({
           </div>
           <NodeTable
             columns={[
-              { label: "背番号", sortKey: "sebanggo", width: 76, cell: (r) => r.sebanggo || "—", cls: () => "font-bold text-[var(--text-primary)]" },
-              { label: "品番", sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
+              { label: "背番号", sortKey: "sebanggo", width: 76, cell: (r) => r.sebanggo || "—", cls: () => "font-bold text-[var(--text-primary)]", ...productCell },
+              { label: "品番", sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]", ...productCell },
               ...dayCols,
               { label: L("total"), sortKey: "total", sepLeft: daily, numeric: true, width: 66, right: true, cell: (r) => fmt(r.total), cls: () => "text-[var(--text-primary)]", onCell: (r) => () => onOpenDay(node, r, null), cellTitle: L("openTotal") },
               { label: L("ng"), sortKey: "ng", numeric: true, width: 46, right: true, cell: (r) => fmt(r.ng), cls: (r) => (r.ng > 0 ? NG_CLASS : "text-[var(--text-muted)]") },
@@ -792,6 +798,7 @@ const SpaceNode = memo(function SpaceNode({
               <span className="inline-flex items-center gap-1">
                 {r.sebanggo || "—"}
                 <span
+                  title={r.source === "noda" ? L("sourceNoda") : L("sourceExcel")}
                   className={`rounded-[3px] px-1 text-[8px] font-semibold leading-[13px] ${
                     r.source === "noda" ? "bg-violet-500/15 text-violet-700 dark:text-violet-300" : "bg-sky-500/15 text-sky-700 dark:text-sky-300"
                   }`}
@@ -801,8 +808,9 @@ const SpaceNode = memo(function SpaceNode({
               </span>
             ),
             cls: () => "font-bold text-[var(--text-primary)]",
+            ...productCell,
           },
-          { label: "品番", sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
+          { label: "品番", sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]", ...productCell },
           ...days.map((d, i) => dayCol(d, i, "req")),
           { ...reqGroup, label: daily ? L("total") : L("required"), sortKey: "required", sepLeft: !daily, numeric: true, width: 70, right: true, cell: (r) => fmt(r.required), cls: () => "font-bold text-[var(--text-primary)]" },
           ...days.map((d, i) => dayCol(d, i, "made")),
@@ -858,8 +866,16 @@ const SpaceNode = memo(function SpaceNode({
                     <tbody>
                       {node.unplanned.map((r) => (
                         <tr key={r.key} className="border-b border-[var(--border)] last:border-b-0" style={{ height: ROW_H }}>
-                          <td className="pl-2.5 font-bold text-[var(--text-primary)] truncate">{r.sebanggo || "—"}</td>
-                          <td className="pl-1.5 text-[var(--text-muted)] truncate" title={r.hinban}>{r.hinban || "—"}</td>
+                          <td className="pl-2.5 font-bold text-[var(--text-primary)] truncate">
+                            <button type="button" data-no-drag title={L("openProduct")} onClick={() => onOpenProduct(node.factory, r)} className="max-w-full cursor-pointer truncate text-left underline-offset-2 hover:underline">
+                              {r.sebanggo || "—"}
+                            </button>
+                          </td>
+                          <td className="pl-1.5 text-[var(--text-muted)] truncate" title={r.hinban}>
+                            <button type="button" data-no-drag title={L("openProduct")} onClick={() => onOpenProduct(node.factory, r)} className="max-w-full cursor-pointer truncate text-left underline-offset-2 hover:underline">
+                              {r.hinban || "—"}
+                            </button>
+                          </td>
                           <td className="pr-2.5 text-right text-[var(--text-primary)]">{fmt(r.total)}</td>
                         </tr>
                       ))}
@@ -1176,7 +1192,7 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                           type="button"
                           title={c.cellTitle}
                           onClick={click}
-                          className="w-full cursor-pointer rounded-[3px] text-right underline-offset-2 hover:bg-blue-500/10 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
+                          className={`w-full cursor-pointer truncate rounded-[3px] ${c.right ? "text-right" : "text-left"} underline-offset-2 hover:bg-blue-500/10 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500`}
                         >
                           {c.cell(r)}
                         </button>
@@ -1944,10 +1960,38 @@ export default function FactorySpaceView() {
   // Day cell drill-down: records behind the number, then one record's detail
   const [dayTarget, setDayTarget] = useState(null);
   const [recordDetail, setRecordDetail] = useState(null); // { record, psa, processName }
+  // masterDB product record of a clicked 背番号 / 品番
+  const [productPeek, setProductPeek] = useState(null);
+  const [productState, setProductState] = useState(""); // "" | "loading" | "missing"
+  const onOpenProduct = useCallback(async (factory, row) => {
+    const seban = String(row.sebanggo || "").trim();
+    const hinban = String(row.hinban || "").trim();
+    if (!seban && !hinban) return;
+    setProductState("loading");
+    try {
+      let docs = hinban ? await dbQuery("Sasaki_Coating_MasterDB", "masterDB", { 品番: hinban }, { limit: 20 }) : [];
+      if ((!Array.isArray(docs) || !docs.length) && seban) docs = await dbQuery("Sasaki_Coating_MasterDB", "masterDB", { 背番号: seban }, { limit: 20 });
+      const list = Array.isArray(docs) ? docs : [];
+      // same item listed for several factories: both numbers and this factory first
+      const score = (d) => (d["品番"] === hinban ? 2 : 0) + (d["背番号"] === seban ? 2 : 0) + (d["工場"] === factory ? 1 : 0);
+      const best = [...list].sort((a, b) => score(b) - score(a))[0];
+      if (best) {
+        setProductPeek(best);
+        setProductState("");
+      } else setProductState("missing");
+    } catch {
+      setProductState("missing");
+    }
+  }, []);
+  useEffect(() => {
+    if (productState !== "missing") return undefined;
+    const t = setTimeout(() => setProductState(""), 3000);
+    return () => clearTimeout(t);
+  }, [productState]);
   const modalOpenRef = useRef(false);
   useLayoutEffect(() => {
-    modalOpenRef.current = Boolean(dayTarget || recordDetail);
-  }, [dayTarget, recordDetail]);
+    modalOpenRef.current = Boolean(dayTarget || recordDetail || productPeek);
+  }, [dayTarget, recordDetail, productPeek]);
   const onOpenDay = useCallback(
     (node, row, date) => {
       const meta = PROCESS_META[node.process];
@@ -2538,6 +2582,7 @@ export default function FactorySpaceView() {
                 unsyncedDays={daily ? unsyncedDays : null}
                 cellSel={cellSel?.nodeId === n.id ? cellSel : null}
                 copyRef={copyRef}
+                onOpenProduct={onOpenProduct}
               />
             );
           })}
@@ -2588,6 +2633,13 @@ export default function FactorySpaceView() {
         {exportError && (
           <div className="absolute left-1/2 top-12 z-20 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-[var(--status-danger)] shadow-sm">
             {L("exportFailed")} ({exportError})
+          </div>
+        )}
+        {productState && (
+          <div className={`absolute left-1/2 bottom-6 z-20 -translate-x-1/2 rounded-full border bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold shadow-sm ${
+            productState === "missing" ? "border-amber-400 text-amber-700 dark:text-amber-300" : "border-[var(--border)] text-[var(--text-muted)]"
+          }`}>
+            {productState === "missing" ? L("productMissing") : L("productLoading")}
           </div>
         )}
         {copied && (
@@ -2649,6 +2701,9 @@ export default function FactorySpaceView() {
             zIndex="z-[70]"
           />
         ))}
+      {productPeek && (
+        <MasterProductDetailModal open readOnly record={productPeek} onClose={() => setProductPeek(null)} />
+      )}
     </div>
   );
 }
