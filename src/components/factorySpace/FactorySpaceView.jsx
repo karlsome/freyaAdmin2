@@ -103,6 +103,13 @@ const TEXT = {
   madePress: ["Made (press)", "加工した (プレス)"],
   made: ["Made", "加工数"],
   lacking: ["Lacking", "足りない分"],
+  behind: ["Behind", "遅れ"],
+  behindTitle: ["Required up to today minus made", "今日までの必要数 − 加工数"],
+  leftWeek: ["Left this week", "今週の残り"],
+  leftShort: ["Left", "残り"],
+  leftTitle: ["Required for the whole week(s) minus made", "週全体の必要数 − 加工数"],
+  upcoming: ["upcoming", "予定"],
+  weekOf: ["Week", "週"],
   achieved: ["Achieved", "達成率"],
   unplanned: ["Made without a plan (not in Noda or the Excel)", "計画がない加工 (野田・Excelにない)"],
   planNotSynced: ["Excel plan not synced for", "Excel計画が未同期:"],
@@ -234,7 +241,7 @@ function colDeltaSum(node, cols, daily, dayCount) {
   let sum = 0;
   Object.entries(cols || {}).forEach(([k, d]) => {
     if (k === DAY_COL_KEY) {
-      if (daily) sum += d * (node.kind === "plan" ? 2 : 1) * dayCount;
+      if (daily) sum += node.kind === "plan" ? d * 2 * (node.planDays?.length ?? dayCount) : d * dayCount;
     } else sum += d;
   });
   return sum;
@@ -245,6 +252,15 @@ function cellNumber(text) {
   if (!/^-?[\d,]+(\.\d+)?%?$/.test(t)) return null;
   const n = Number(t.replace(/[,%]/g, ""));
   return Number.isFinite(n) ? n : null;
+}
+
+// Required vs made covers whole weeks, Monday to Sunday, around the selected range.
+function weekRange(from, to) {
+  const d1 = new Date(`${from}T00:00:00`);
+  d1.setDate(d1.getDate() - ((d1.getDay() + 6) % 7)); // back to Monday
+  const d2 = new Date(`${to}T00:00:00`);
+  d2.setDate(d2.getDate() + ((7 - d2.getDay()) % 7)); // on to Sunday
+  return { from: dayStr(d1), to: dayStr(d2) };
 }
 
 // All dates from..to (inclusive), YYYY-MM-DD.
@@ -260,8 +276,8 @@ function datesBetween(from, to) {
   return out;
 }
 
-const PLAN_W = 470; // required-vs-made table, Summary mode
-const PLAN_DAILY_BASE_W = 530; // + two day columns (required, made) per day
+const PLAN_W = 540; // required-vs-made table, Summary mode
+const PLAN_DAILY_BASE_W = 600; // + two day columns (required, made) per day
 function nodeWidth(node, daily, dayCount) {
   if (node.kind === "plan") return daily ? PLAN_DAILY_BASE_W + 2 * dayCount * DAY_W : PLAN_W;
   if (!daily || node.kind === "empty") return NODE_W;
@@ -271,7 +287,7 @@ function nodeWidth(node, daily, dayCount) {
 // Turn the API response into nodes, one per factory × process (+ one empty node
 // for a factory that made nothing in the range, so it stays on the map).
 // With per-day rows (byDay), each part row also gets row.days[date].
-function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan = null } = {}) {
+function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan = null, planMade = null, planDays = [], today = "" } = {}) {
   const byId = new Map();
   const ensure = (factory, process, kind) => {
     const id = `${factory}::${process}`;
@@ -347,7 +363,7 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan =
     }
   });
 
-  if (data) addPlanNodes(byId, data, plan, daily, dayCount);
+  if (data) addPlanNodes(byId, planMade ?? data, plan, daily, { planDays, today });
 
   const seen = new Set();
   const factories = [];
@@ -383,7 +399,7 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan =
 // Required vs made, one table per factory that has Excel plan rows in the range:
 // required = Excel product plan (生産 row), made = pressDB. Parts made without a
 // plan are kept apart (node.unplanned).
-function addPlanNodes(byId, data, plan, daily, dayCount) {
+function addPlanNodes(byId, data, plan, daily, { planDays, today }) {
   if (!plan) return;
   // Made is grouped by the part's masterDB 工場 (the same factory as its requirement),
   // whichever factory actually pressed it; parts not in masterDB keep the press factory.
@@ -433,13 +449,24 @@ function addPlanNodes(byId, data, plan, daily, dayCount) {
       });
       const required = Number(p.total) || 0;
       const madeTotal = mm?.total ?? 0;
-      return { key, sebanggo: p.sebanggo, hinban: p.hinban, source: p.source || "excel", required, made: madeTotal, lacking: Math.max(0, required - madeTotal), days };
+      // due so far = required on days up to today
+      const due = Object.entries(p.days || {}).reduce((a, [d, q]) => (d <= today ? a + q : a), 0);
+      return {
+        key, sebanggo: p.sebanggo, hinban: p.hinban, source: p.source || "excel",
+        required, made: madeTotal, due,
+        behind: Math.max(0, due - madeTotal), // late now
+        lacking: Math.max(0, required - madeTotal), // left for the whole week(s)
+        days,
+      };
     }).sort((a, b) => b.required - a.required);
     const planned = new Set(rows.map((r) => r.key));
     const unplanned = [...m.values()].filter((x) => !planned.has(x.key)).sort((a, b) => b.total - a.total);
-    const sum = rows.reduce((s, r) => ({ required: s.required + r.required, made: s.made + r.made, lacking: s.lacking + r.lacking }), { required: 0, made: 0, lacking: 0 });
-    const node = { id: `${factory}::plan`, factory, process: "plan", kind: "plan", rows, unplanned, sum, daySum };
-    node.width = nodeWidth(node, daily, dayCount);
+    const sum = rows.reduce(
+      (s, r) => ({ required: s.required + r.required, made: s.made + r.made, lacking: s.lacking + r.lacking, behind: s.behind + r.behind, due: s.due + r.due }),
+      { required: 0, made: 0, lacking: 0, behind: 0, due: 0 }
+    );
+    const node = { id: `${factory}::plan`, factory, process: "plan", kind: "plan", rows, unplanned, sum, daySum, planDays, today };
+    node.width = nodeWidth(node, daily, planDays.length);
     byId.set(node.id, node);
   });
 }
@@ -680,7 +707,11 @@ const SpaceNode = memo(function SpaceNode({
           <>
             <span className="text-[var(--text-muted)] text-[11px]">/</span>
             <span className="text-[13px] font-bold" style={{ color: meta.accent }}>{isJa ? meta.ja : meta.en}</span>
-            <span className="text-[10px] font-mono text-[var(--text-muted)]">{node.process}</span>
+            <span className="text-[10px] font-mono text-[var(--text-muted)]">
+              {node.kind === "plan" && node.planDays?.length
+                ? `${L("weekOf")} ${node.planDays[0].slice(5).replace("-", "/")}–${node.planDays[node.planDays.length - 1].slice(5).replace("-", "/")}`
+                : node.process}
+            </span>
           </>
         )}
         {node.kind !== "empty" && (
@@ -763,23 +794,25 @@ const SpaceNode = memo(function SpaceNode({
       )}
 
       {node.kind === "plan" && (() => {
-        const days = dayList ?? [];
-        const dimDay = (d) => emptyDays?.has(d) || unsyncedDays?.has(d);
+        const days = daily ? node.planDays ?? [] : [];
+        const future = (d) => d > node.today;
+        const dimDay = (d) => future(d) || unsyncedDays?.has(d);
         const dayCol = (d, i, kind) => ({
           group: kind,
           groupLabel: kind === "req" ? L("requiredExcel") : L("madePress"),
           groupCls: kind === "req" ? "bg-red-500/10 text-red-700 dark:text-red-300" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
           sepLeft: i === 0,
           label: d.slice(5).replace("-", "/"),
-          sub: weekdayOf(d, isJa),
+          sub: future(d) ? `${weekdayOf(d, isJa)} · ${L("upcoming")}` : weekdayOf(d, isJa),
           sortKey: `${kind}:${d}`,
           numeric: true,
           width: DAY_W,
           right: true,
           dim: dimDay(d),
-          cell: (r) => (r.days?.[d]?.[kind] ? fmt(r.days[d][kind]) : ""),
+          cell: (r) => (kind === "made" && future(d) ? "" : r.days?.[d]?.[kind] ? fmt(r.days[d][kind]) : ""),
           cls: (r) => {
             const v = r.days?.[d];
+            if (kind === "req" && future(d)) return "text-[var(--text-muted)]";
             if (kind === "made" && v?.req > 0 && (v.made || 0) < v.req) return "text-amber-600 font-semibold";
             return "text-[var(--text-primary)]";
           },
@@ -815,23 +848,26 @@ const SpaceNode = memo(function SpaceNode({
           { ...reqGroup, label: daily ? L("total") : L("required"), sortKey: "required", sepLeft: !daily, numeric: true, width: 70, right: true, cell: (r) => fmt(r.required), cls: () => "font-bold text-[var(--text-primary)]" },
           ...days.map((d, i) => dayCol(d, i, "made")),
           { ...madeGroup, label: daily ? L("total") : L("made"), sortKey: "made", sepLeft: !daily, numeric: true, width: 66, right: true, cell: (r) => fmt(r.made), cls: () => "font-bold text-[var(--text-primary)]" },
-          { label: L("lacking"), sortKey: "lacking", sepLeft: true, numeric: true, width: 70, right: true, cell: (r) => fmt(r.lacking), cls: (r) => lackCls(r.lacking) },
+          { label: L("behind"), sortKey: "behind", sepLeft: true, numeric: true, width: 66, right: true, cell: (r) => fmt(r.behind), cls: (r) => lackCls(r.behind), title: () => L("behindTitle") },
+          { label: L("leftShort"), sortKey: "lacking", numeric: true, width: 70, right: true, cell: (r) => fmt(r.lacking), cls: (r) => (r.lacking > 0 ? "font-bold text-amber-600" : lackCls(0)), title: () => L("leftTitle") },
         ];
         const sumCells = [
           { span: 2, value: L("sum") },
           ...days.map((d) => ({ value: node.daySum?.[d]?.req ? fmt(node.daySum[d].req) : "" })),
           { value: fmt(node.sum.required) },
-          ...days.map((d) => ({ value: node.daySum?.[d]?.made ? fmt(node.daySum[d].made) : "" })),
+          ...days.map((d) => ({ value: !future(d) && node.daySum?.[d]?.made ? fmt(node.daySum[d].made) : "" })),
           { value: fmt(node.sum.made) },
-          { value: fmt(node.sum.lacking), cls: lackCls(node.sum.lacking) },
+          { value: fmt(node.sum.behind), cls: lackCls(node.sum.behind) },
+          { value: fmt(node.sum.lacking), cls: node.sum.lacking > 0 ? "text-amber-600" : lackCls(0) },
         ];
         const achieved = node.sum.required > 0 ? Math.min(999, (node.sum.made / node.sum.required) * 100) : 0;
         return (
           <>
-            <div className="grid flex-shrink-0 grid-cols-4 gap-2 mx-3 my-2.5 p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)]">
+            <div className="grid flex-shrink-0 grid-cols-5 gap-2 mx-3 my-2.5 p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)]">
               <Stat label={L("required")} value={fmt(node.sum.required)} />
               <Stat label={L("made")} value={fmt(node.sum.made)} />
-              <Stat label={L("lacking")} value={fmt(node.sum.lacking)} className={lackCls(node.sum.lacking)} />
+              <Stat label={L("behind")} value={fmt(node.sum.behind)} className={lackCls(node.sum.behind)} />
+              <Stat label={L("leftWeek")} value={fmt(node.sum.lacking)} className={node.sum.lacking > 0 ? "text-amber-600" : lackCls(0)} />
               <Stat
                 label={L("achieved")}
                 value={node.sum.required > 0 ? `${achieved.toFixed(0)}%` : "—"}
@@ -1310,23 +1346,38 @@ export default function FactorySpaceView() {
     return () => { alive = false; };
   }, [range.from, range.to, rangeKey, dayCount]);
 
+  // Required vs made: whole weeks (Mon-Sun) around the range, made up to today
+  const today = todayStr();
+  const planRange = useMemo(() => weekRange(range.from, range.to), [range.from, range.to]);
+  const planDays = useMemo(() => datesBetween(planRange.from, planRange.to), [planRange]);
+  const planMadeTo = planRange.to > today ? today : planRange.to;
   // Excel product plan (required quantities); optional: on error there are no plan tables
   const [planResult, setPlanResult] = useState({ key: null, data: null });
   useEffect(() => {
     let alive = true;
-    fetchRequiredPlan(range.from, range.to)
+    fetchRequiredPlan(planRange.from, planRange.to)
       .then((data) => { if (alive) setPlanResult({ key: rangeKey, data }); })
       .catch(() => { if (alive) setPlanResult({ key: rangeKey, data: null }); });
     return () => { alive = false; };
-  }, [range.from, range.to, rangeKey]);
+  }, [planRange, rangeKey]);
   const plan = planResult.key === rangeKey ? planResult.data : null;
+  // press output for the plan weeks (the selected range may not cover them)
+  const [planMadeResult, setPlanMadeResult] = useState({ key: null, data: null });
+  useEffect(() => {
+    let alive = true;
+    fetchFactorySpaceSummary(planRange.from, planMadeTo, { byDay: true })
+      .then((data) => { if (alive) setPlanMadeResult({ key: rangeKey, data }); })
+      .catch(() => { if (alive) setPlanMadeResult({ key: rangeKey, data: null }); });
+    return () => { alive = false; };
+  }, [planRange.from, planMadeTo, rangeKey]);
+  const planMade = planMadeResult.key === rangeKey ? planMadeResult.data : null;
 
   // Sync Excel: product plan of every month in the range (第一工場 data untouched)
   const [excelSync, setExcelSync] = useState({ busy: false, msg: null, error: false });
   const syncExcel = useCallback(async () => {
     const T = (k) => TEXT[k][isJa ? 1 : 0];
-    const months = [...new Set([range.from.slice(0, 7), range.to.slice(0, 7)])];
-    for (let d = new Date(`${range.from.slice(0, 7)}-01T00:00:00Z`); d.toISOString().slice(0, 7) < range.to.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) {
+    const months = [...new Set([planRange.from.slice(0, 7), planRange.to.slice(0, 7)])];
+    for (let d = new Date(`${planRange.from.slice(0, 7)}-01T00:00:00Z`); d.toISOString().slice(0, 7) < planRange.to.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) {
       months.push(d.toISOString().slice(0, 7));
     }
     const list = [...new Set(months)].sort();
@@ -1345,7 +1396,7 @@ export default function FactorySpaceView() {
     }
     clearRequiredPlanCache();
     setReloadTick((t) => t + 1);
-  }, [range.from, range.to, isJa]);
+  }, [planRange, isJa]);
   useEffect(() => {
     if (!excelSync.msg || excelSync.busy) return undefined;
     const t = setTimeout(() => setExcelSync((s) => ({ ...s, msg: null })), excelSync.error ? 15000 : 8000);
@@ -1356,16 +1407,16 @@ export default function FactorySpaceView() {
     [plan]
   );
   const unsyncedDays = useMemo(
-    () => new Set(dayList.filter((d) => unsyncedMonths.includes(d.slice(0, 7)))),
-    [dayList, unsyncedMonths]
+    () => new Set(planDays.filter((d) => unsyncedMonths.includes(d.slice(0, 7)))),
+    [planDays, unsyncedMonths]
   );
 
   // the loaded data has per-day rows (an older server won't send dates)
   const dataHasDays = Boolean(result.data?.byDay);
   const daily = mode === "daily" && dailyRangeOk && dataHasDays && !loading;
   const { nodes: rawNodes, factories } = useMemo(
-    () => buildNodes(result.data, masterFactories, { daily, dayCount, plan }),
-    [result.data, masterFactories, daily, dayCount, plan]
+    () => buildNodes(result.data, masterFactories, { daily, dayCount, plan: planMade ? plan : null, planMade, planDays, today }),
+    [result.data, masterFactories, daily, dayCount, plan, planMade, planDays, today]
   );
   // table sizes the user set (width / height per mode, column widths); kept in this browser
   const [sizes, setSizes] = useState(() => readJson(SIZE_KEY, {}));

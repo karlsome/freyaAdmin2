@@ -27,6 +27,7 @@ export const SORT_FIELDS = {
   required: { value: (r) => r.required, numeric: true },
   made: { value: (r) => r.made, numeric: true },
   lacking: { value: (r) => r.lacking, numeric: true },
+  behind: { value: (r) => r.behind, numeric: true },
 };
 
 // Value of one day cell for the given metric (daily mode). null = nothing that day.
@@ -214,16 +215,16 @@ const SOURCE_JA = { noda: "野田", excel: "Excel" };
 const NO_PLAN = "計画なし";
 // Rows: planned parts, then parts made without a plan (source 計画なし).
 function planTable(n, daily) {
-  const days = daily?.dayList ?? [];
+  const days = daily ? n.planDays ?? daily.dayList : [];
   const reqDays = (r) => days.map((d) => r.days?.[d]?.req || null);
   const madeDays = (r) => days.map((d) => r.days?.[d]?.made || null);
   const unplannedDays = (r) => days.map((d) => r.days?.[d] || null);
   const head = daily
-    ? ["背番号", "品番", "出典", ...days.map((d) => `${dayHeader(d)} 必要`), "必要数", ...days.map((d) => `${dayHeader(d)} 加工`), "加工数", "不足"]
-    : ["背番号", "品番", "出典", "必要数", "加工数", "不足"];
+    ? ["背番号", "品番", "出典", ...days.map((d) => `${dayHeader(d)} 必要`), "必要数", ...days.map((d) => `${dayHeader(d)} 加工`), "加工数", "遅れ", "今週残り"]
+    : ["背番号", "品番", "出典", "必要数", "加工数", "遅れ", "今週残り"];
   const body = [
-    ...n.rows.map((r) => [r.sebanggo, r.hinban, SOURCE_JA[r.source] ?? r.source, ...reqDays(r), r.required, ...madeDays(r), r.made, r.lacking]),
-    ...(n.unplanned ?? []).map((r) => [r.sebanggo, r.hinban, NO_PLAN, ...days.map(() => null), 0, ...unplannedDays(r), r.total, 0]),
+    ...n.rows.map((r) => [r.sebanggo, r.hinban, SOURCE_JA[r.source] ?? r.source, ...reqDays(r), r.required, ...madeDays(r), r.made, r.behind ?? 0, r.lacking]),
+    ...(n.unplanned ?? []).map((r) => [r.sebanggo, r.hinban, NO_PLAN, ...days.map(() => null), 0, ...unplannedDays(r), r.total, 0, 0]),
   ];
   const unplannedMade = (n.unplanned ?? []).reduce((a, r) => a + r.total, 0);
   const unplannedDay = (d) => (n.unplanned ?? []).reduce((a, r) => a + (r.days?.[d] || 0), 0);
@@ -231,16 +232,17 @@ function planTable(n, daily) {
     "合計", "", "",
     ...days.map((d) => n.daySum?.[d]?.req || null), n.sum.required,
     ...days.map((d) => ((n.daySum?.[d]?.made || 0) + unplannedDay(d)) || null), n.sum.made + unplannedMade,
-    n.sum.lacking,
+    n.sum.behind ?? 0, n.sum.lacking,
   ];
-  return { head, body, foot, lackCol: head.length - 1, dayCount: days.length };
+  return { head, body, foot, lackCol: head.length - 2, dayCount: days.length };
 }
 function planSummaryText(n) {
   const achieved = n.sum.required > 0 ? `${Math.round((n.sum.made / n.sum.required) * 100)}%` : "—";
-  return `必要数 ${n.sum.required.toLocaleString()} / 加工数 ${n.sum.made.toLocaleString()} / 不足 ${n.sum.lacking.toLocaleString()} / 達成率 ${achieved}`;
+  const week = n.planDays?.length ? `週 ${n.planDays[0]}〜${n.planDays[n.planDays.length - 1]} / ` : "";
+  return `${week}必要数 ${n.sum.required.toLocaleString()} / 加工数 ${n.sum.made.toLocaleString()} / 遅れ ${(n.sum.behind ?? 0).toLocaleString()} / 今週残り ${n.sum.lacking.toLocaleString()} / 達成率 ${achieved}`;
 }
 // Flat rows for CSV and the Excel 必要数vs加工数 sheet (one row per part, or per part per day).
-const PLAN_FLAT_HEADER = ["工場", "背番号", "品番", "出典", "必要数", "加工数", "不足"];
+const PLAN_FLAT_HEADER = ["工場", "背番号", "品番", "出典", "必要数", "加工数", "遅れ", "今週残り"];
 const PLAN_DAILY_FLAT_HEADER = ["工場", "日付", "背番号", "品番", "出典", "必要数", "加工数", "不足"];
 function planFlatRows(nodes, daily) {
   const out = [];
@@ -252,11 +254,11 @@ function planFlatRows(nodes, daily) {
     all.forEach(({ r, source, planned }) => {
       if (!daily) {
         out.push(planned
-          ? [n.factory, r.sebanggo, r.hinban, source, r.required, r.made, r.lacking]
-          : [n.factory, r.sebanggo, r.hinban, source, 0, r.total, 0]);
+          ? [n.factory, r.sebanggo, r.hinban, source, r.required, r.made, r.behind ?? 0, r.lacking]
+          : [n.factory, r.sebanggo, r.hinban, source, 0, r.total, 0, 0]);
         return;
       }
-      daily.dayList.forEach((d) => {
+      (n.planDays ?? daily.dayList).forEach((d) => {
         const req = planned ? r.days?.[d]?.req || 0 : 0;
         const made = planned ? r.days?.[d]?.made || 0 : r.days?.[d] || 0;
         if (!req && !made) return;
@@ -472,9 +474,9 @@ export async function exportSpacePdf(nodes, range, factories, factoryColor, { su
             if (data.section === "head" && ci >= 3 && ci < t.lackCol) {
               data.cell.styles.fillColor = ci <= 3 + t.dayCount ? [253, 236, 236] : [232, 246, 238];
             }
-            if (data.section !== "head" && ci === t.lackCol && Number(String(data.cell.raw).replace(/,/g, "")) > 0) {
-              data.cell.styles.textColor = [200, 30, 30];
-            }
+            const positive = Number(String(data.cell.raw).replace(/,/g, "")) > 0;
+            if (data.section !== "head" && ci === t.lackCol && positive) data.cell.styles.textColor = [200, 30, 30];
+            if (data.section !== "head" && ci === t.lackCol + 1 && positive) data.cell.styles.textColor = [200, 120, 0];
           },
           willDrawPage: () => doc.setFont("NotoSansJP", "normal"),
         });
