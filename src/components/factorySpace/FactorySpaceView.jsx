@@ -83,6 +83,7 @@ const TEXT = {
   qty: ["Qty", "数量"],
   showInDays: ["Day cells show", "日別セルの表示"],
   openDay: ["Show the records for this day", "この日のレコードを表示"],
+  openTotal: ["Show the records behind this total", "合計のレコードを表示"],
   exportNoteSelected: ["Selected tables only ({n})", "選択中の表のみ ({n} 件)"],
   selected: ["{n} selected", "{n} 件選択中"],
   clearSelection: ["Clear (Esc)", "解除 (Esc)"],
@@ -482,7 +483,7 @@ const SpaceNode = memo(function SpaceNode({
               { label: "背番号", sortKey: "sebanggo", width: 76, cell: (r) => r.sebanggo || "—", cls: () => "font-bold text-[var(--text-primary)]" },
               { label: "品番", sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
               ...dayCols,
-              { label: L("total"), sortKey: "total", sepLeft: daily, numeric: true, width: 66, right: true, cell: (r) => fmt(r.total), cls: () => "text-[var(--text-primary)]" },
+              { label: L("total"), sortKey: "total", sepLeft: daily, numeric: true, width: 66, right: true, cell: (r) => fmt(r.total), cls: () => "text-[var(--text-primary)]", onCell: (r) => () => onOpenDay(node, r, null), cellTitle: L("openTotal") },
               { label: L("ng"), sortKey: "ng", numeric: true, width: 46, right: true, cell: (r) => fmt(r.ng), cls: (r) => (r.ng > 0 ? NG_CLASS : "text-[var(--text-muted)]") },
               { label: L("rate"), sortKey: "rate", numeric: true, width: 62, right: true, cell: (r) => `${rateOf(r.ng, r.total).toFixed(2)}%`, cls: (r) => `font-bold ${rateClass(rateOf(r.ng, r.total))}` },
             ]}
@@ -516,7 +517,7 @@ const SpaceNode = memo(function SpaceNode({
               ...dayCols,
               { label: L("rolls"), sortKey: "rolls", sepLeft: daily, numeric: true, width: 50, right: true, cell: (r) => fmt(r.rolls), cls: () => "text-[var(--text-primary)]" },
               { label: L("completed"), sortKey: "completed", numeric: true, width: 74, right: true, cell: (r) => fmt(r.completed), cls: () => "text-[var(--text-primary)]" },
-              { label: "m", sortKey: "meters", numeric: true, width: 64, right: true, cell: (r) => fmt(r.meters), cls: () => "text-[var(--text-primary)]" },
+              { label: "m", sortKey: "meters", numeric: true, width: 64, right: true, cell: (r) => fmt(r.meters), cls: () => "text-[var(--text-primary)]", onCell: (r) => () => onOpenDay(node, r, null), cellTitle: L("openTotal") },
             ]}
             rows={node.rows}
             sumCells={[
@@ -1177,11 +1178,12 @@ export default function FactorySpaceView() {
         sebanggo: row.sebanggo,
         hinban: row.hinban,
         labelHinban: row.labelHinban,
-        date,
+        // a day cell -> that date; a Total cell -> the whole range
+        ...(date ? { date } : { from: range.from, to: range.to }),
         psa: node.kind === "psa",
       });
     },
-    [isJa]
+    [isJa, range.from, range.to]
   );
 
   // keyboard: Space (hold) pans, arrows nudge the selection, Esc clears it

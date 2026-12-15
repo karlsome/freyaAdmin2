@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import ModalShell from "../ModalShell";
 import { query } from "../../services/api";
 
-// The records behind one day cell of a Space view table (Daily mode): the same
+// The records behind one cell of a Space view table: a day cell (Daily mode) or a
+// Total cell (the whole date range). Same
 // match the server sums for that cell, so the list adds up to the number clicked.
 // A row opens the shared record detail (RecordDetailModal / FirstFactoryDetailModal)
 // through onOpenRecord.
@@ -19,12 +20,15 @@ const hhmm = (v) => {
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? String(v) : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
-const md = (s) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
+const md = (s) => (s && s.length >= 10 ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : "");
 
-// target: { factory, process, processLabel, sebanggo, hinban, labelHinban, date, psa }
+// target: { factory, process, processLabel, sebanggo, hinban, labelHinban, psa,
+//           date (one day) | from + to (a range, for a Total cell) }
 export default function DayRecordsModal({ target, isJa, onClose, onOpenRecord }) {
   const L = (en, ja) => (isJa ? ja : en);
   const { psa } = target;
+  const isRange = !target.date;
+  const dateMatch = isRange ? { $gte: target.from, $lte: target.to } : target.date;
   const key = JSON.stringify(target);
   const [state, setState] = useState({ key: "", records: [], error: "" });
   const loading = state.key !== key;
@@ -32,12 +36,12 @@ export default function DayRecordsModal({ target, isJa, onClose, onOpenRecord })
   useEffect(() => {
     let alive = true;
     const req = psa
-      ? query("submittedDB", "firstFactoryProduction", { hinban: target.hinban ?? null, date: target.date }, { sort: { startEpoch: 1 }, limit: 500 })
+      ? query("submittedDB", "firstFactoryProduction", { hinban: target.hinban ?? null, date: dateMatch }, { sort: { date: 1, startEpoch: 1 }, limit: 2000 })
       : query(
           "submittedDB",
           target.process,
-          { 工場: target.factory, 背番号: target.sebanggo ?? null, 品番: target.hinban ?? null, Date: target.date },
-          { sort: { Time_start: 1 }, limit: 500 }
+          { 工場: target.factory, 背番号: target.sebanggo ?? null, 品番: target.hinban ?? null, Date: dateMatch },
+          { sort: { Date: 1, Time_start: 1 }, limit: 2000 }
         );
     req
       .then((list) => alive && setState({ key, records: Array.isArray(list) ? list : [], error: "" }))
@@ -68,10 +72,12 @@ export default function DayRecordsModal({ target, isJa, onClose, onOpenRecord })
         [L("Rate", "不良率"), `${rate.toFixed(2)}%`],
       ];
 
-  const head = psa
+  const baseHead = psa
     ? [L("Roll", "ロール"), L("Lot", "ロット"), L("Machine", "設備"), L("Worker", "作業者"), L("Time", "時間"), "m", L("Status", "状態")]
     : [L("Machine", "設備"), L("Worker", "作業者"), L("Time", "時間"), L("Qty", "数量"), "NG", L("Approval", "承認")];
-  const numCols = psa ? new Set([5]) : new Set([3, 4]);
+  const head = isRange ? [L("Date", "日付"), ...baseHead] : baseHead;
+  const shift = isRange ? 1 : 0;
+  const numCols = new Set((psa ? [5] : [3, 4]).map((i) => i + shift));
   const cell = "px-2.5 py-2 border-b border-[var(--border)] whitespace-nowrap";
 
   const title = psa
@@ -84,7 +90,13 @@ export default function DayRecordsModal({ target, isJa, onClose, onOpenRecord })
       onClose={onClose}
       eyebrow={`${target.factory} · ${target.processLabel}`}
       title={title}
-      subtitle={L(`Records on ${md(target.date)} that make up this number`, `${md(target.date)} の内訳（この数字を構成するレコード）`)}
+      subtitle={
+        isRange
+          ? target.from === target.to
+            ? L(`Records on ${md(target.from)} that make up this total`, `${md(target.from)} の内訳（合計を構成するレコード）`)
+            : L(`Records ${md(target.from)}–${md(target.to)} that make up this total`, `${md(target.from)}〜${md(target.to)} の内訳（合計を構成するレコード）`)
+          : L(`Records on ${md(target.date)} that make up this number`, `${md(target.date)} の内訳（この数字を構成するレコード）`)
+      }
       maxWidth="max-w-4xl"
       zIndex="z-[60]"
     >
@@ -143,6 +155,7 @@ export default function DayRecordsModal({ target, isJa, onClose, onOpenRecord })
                             onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && open()}
                             className="cursor-pointer hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--freya-blue)]"
                           >
+                            {isRange && <td className={`${cell} freya-tabular`}>{md(String((psa ? r.date : r.Date) || "")) || "—"}</td>}
                             {psa ? (
                               <>
                                 <td className={`${cell} freya-tabular`}>{r.rollIndex != null ? `${r.rollIndex}${r.totalRolls ? ` / ${r.totalRolls}` : ""}` : "—"}</td>
@@ -179,13 +192,13 @@ export default function DayRecordsModal({ target, isJa, onClose, onOpenRecord })
                       <tr className="font-bold text-[var(--text-primary)]">
                         {psa ? (
                           <>
-                            <td className="px-2.5 py-2" colSpan={5}>{L("Total", "合計")}</td>
+                            <td className="px-2.5 py-2" colSpan={5 + shift}>{L("Total", "合計")}</td>
                             <td className="px-2.5 py-2 freya-tabular text-right">{num(sum.meters)}</td>
                             <td className="px-2.5 py-2" />
                           </>
                         ) : (
                           <>
-                            <td className="px-2.5 py-2" colSpan={3}>{L("Total", "合計")}</td>
+                            <td className="px-2.5 py-2" colSpan={3 + shift}>{L("Total", "合計")}</td>
                             <td className="px-2.5 py-2 freya-tabular text-right">{num(sum.total)}</td>
                             <td className={`px-2.5 py-2 freya-tabular text-right ${sum.ng > 0 ? "text-error" : ""}`}>{num(sum.ng)}</td>
                             <td className="px-2.5 py-2" />
