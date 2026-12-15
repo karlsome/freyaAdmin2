@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchFactorySpaceSummary, fetchMasterFactories } from "../../services/api";
 import { useLanguage } from "../../contexts/LanguageContext";
-import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf } from "../../utils/factorySpaceExport";
+import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf, sortRows, withSort } from "../../utils/factorySpaceExport";
 import { getDefectStatus } from "../../utils/statusHelpers";
 
 // ─── Factory List › Space view ────────────────────────────────────────────────
@@ -64,6 +64,7 @@ const TEXT = {
   exporting: ["Exporting", "出力中"],
   exportNote: ["All tables in the selected period", "選択期間のすべての表"],
   exportFailed: ["Export failed", "エクスポートに失敗しました"],
+  exportTable: ["Export this table", "この表をエクスポート"],
   exportNoteSelected: ["Selected tables only ({n})", "選択中の表のみ ({n} 件)"],
   selected: ["{n} selected", "{n} 件選択中"],
   clearSelection: ["Clear (Esc)", "解除 (Esc)"],
@@ -257,8 +258,10 @@ function findMatches(nodes, query) {
 // ─── One table on the canvas ──────────────────────────────────────────────────
 const SpaceNode = memo(function SpaceNode({
   node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort,
+  onExportNode, exportBusy,
 }) {
   const ref = useRef(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const L = (k) => TEXT[k][isJa ? 1 : 0];
   const meta = PROCESS_META[node.process] ?? { en: node.process, ja: node.process, accent: "#64748b" };
 
@@ -282,7 +285,7 @@ const SpaceNode = memo(function SpaceNode({
             ? "border-amber-500 ring-2 ring-amber-400/50"
             : "border-[var(--border)] hover:border-[var(--border-strong)]"
       }`}
-      style={{ transform: `translate(${x}px, ${y}px)`, width: NODE_W, zIndex: z, opacity: dimmed ? 0.28 : 1 }}
+      style={{ transform: `translate(${x}px, ${y}px)`, width: NODE_W, zIndex: menuOpen ? 100000 : z, opacity: dimmed ? 0.28 : 1 }}
     >
       {/* header */}
       <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 border-b border-[var(--border)]">
@@ -296,9 +299,18 @@ const SpaceNode = memo(function SpaceNode({
           </>
         )}
         {node.kind !== "empty" && (
-          <span className="ml-auto text-[10px] font-mono text-[var(--text-muted)]">
-            {node.rows.length} {L("parts")}
-          </span>
+          <>
+            <span className="ml-auto text-[10px] font-mono text-[var(--text-muted)]">
+              {node.rows.length} {L("parts")}
+            </span>
+            <NodeExportMenu
+              open={menuOpen}
+              setOpen={setMenuOpen}
+              busy={exportBusy}
+              title={L("exportTable")}
+              onExport={(kind) => onExportNode(node.id, kind)}
+            />
+          </>
         )}
       </div>
 
@@ -319,11 +331,11 @@ const SpaceNode = memo(function SpaceNode({
           </div>
           <NodeTable
             columns={[
-              { label: "背番号", sortKey: "sebanggo", sortValue: (r) => r.sebanggo, width: 76, cell: (r) => r.sebanggo || "—", cls: () => "font-bold text-[var(--text-primary)]" },
-              { label: "品番", sortKey: "hinban", sortValue: (r) => r.hinban, cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
-              { label: L("total"), sortKey: "total", sortValue: (r) => r.total, numeric: true, width: 66, right: true, cell: (r) => fmt(r.total), cls: () => "text-[var(--text-primary)]" },
-              { label: L("ng"), sortKey: "ng", sortValue: (r) => r.ng, numeric: true, width: 46, right: true, cell: (r) => fmt(r.ng), cls: (r) => (r.ng > 0 ? NG_CLASS : "text-[var(--text-muted)]") },
-              { label: L("rate"), sortKey: "rate", sortValue: (r) => rateOf(r.ng, r.total), numeric: true, width: 62, right: true, cell: (r) => `${rateOf(r.ng, r.total).toFixed(2)}%`, cls: (r) => `font-bold ${rateClass(rateOf(r.ng, r.total))}` },
+              { label: "背番号", sortKey: "sebanggo", width: 76, cell: (r) => r.sebanggo || "—", cls: () => "font-bold text-[var(--text-primary)]" },
+              { label: "品番", sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
+              { label: L("total"), sortKey: "total", numeric: true, width: 66, right: true, cell: (r) => fmt(r.total), cls: () => "text-[var(--text-primary)]" },
+              { label: L("ng"), sortKey: "ng", numeric: true, width: 46, right: true, cell: (r) => fmt(r.ng), cls: (r) => (r.ng > 0 ? NG_CLASS : "text-[var(--text-muted)]") },
+              { label: L("rate"), sortKey: "rate", numeric: true, width: 62, right: true, cell: (r) => `${rateOf(r.ng, r.total).toFixed(2)}%`, cls: (r) => `font-bold ${rateClass(rateOf(r.ng, r.total))}` },
             ]}
             rows={node.rows}
             sumCells={[
@@ -349,11 +361,11 @@ const SpaceNode = memo(function SpaceNode({
           </div>
           <NodeTable
             columns={[
-              { label: "品番", sortKey: "hinban", sortValue: (r) => r.hinban, cell: (r) => r.hinban || "—", title: (r) => `${r.hinban}${r.hinmei ? ` ${r.hinmei}` : ""}`, cls: () => "font-bold text-[var(--text-primary)]" },
-              { label: L("labelHinban"), sortKey: "labelHinban", sortValue: (r) => r.labelHinban, width: 64, cell: (r) => r.labelHinban || "—", cls: () => "text-[var(--text-muted)]" },
-              { label: L("rolls"), sortKey: "rolls", sortValue: (r) => r.rolls, numeric: true, width: 50, right: true, cell: (r) => fmt(r.rolls), cls: () => "text-[var(--text-primary)]" },
-              { label: L("completed"), sortKey: "completed", sortValue: (r) => r.completed, numeric: true, width: 74, right: true, cell: (r) => fmt(r.completed), cls: () => "text-[var(--text-primary)]" },
-              { label: "m", sortKey: "meters", sortValue: (r) => r.meters, numeric: true, width: 64, right: true, cell: (r) => fmt(r.meters), cls: () => "text-[var(--text-primary)]" },
+              { label: "品番", sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => `${r.hinban}${r.hinmei ? ` ${r.hinmei}` : ""}`, cls: () => "font-bold text-[var(--text-primary)]" },
+              { label: L("labelHinban"), sortKey: "labelHinban", width: 64, cell: (r) => r.labelHinban || "—", cls: () => "text-[var(--text-muted)]" },
+              { label: L("rolls"), sortKey: "rolls", numeric: true, width: 50, right: true, cell: (r) => fmt(r.rolls), cls: () => "text-[var(--text-primary)]" },
+              { label: L("completed"), sortKey: "completed", numeric: true, width: 74, right: true, cell: (r) => fmt(r.completed), cls: () => "text-[var(--text-primary)]" },
+              { label: "m", sortKey: "meters", numeric: true, width: 64, right: true, cell: (r) => fmt(r.meters), cls: () => "text-[var(--text-primary)]" },
             ]}
             rows={node.rows}
             sumCells={[
@@ -373,20 +385,66 @@ const SpaceNode = memo(function SpaceNode({
   );
 });
 
+// Small download button in a table header: CSV / Excel / PDF of just that table.
+function NodeExportMenu({ open, setOpen, busy, title, onExport }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => {
+      if (!ref.current?.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", close, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", close, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, setOpen]);
+
+  return (
+    <div ref={ref} data-no-drag className="relative">
+      <button
+        type="button"
+        title={title}
+        disabled={busy}
+        onClick={() => setOpen((o) => !o)}
+        className={`inline-flex h-6 w-6 items-center justify-center rounded-[4px] cursor-pointer text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:cursor-wait ${
+          open ? "bg-[var(--surface-hover)] text-[var(--text-primary)]" : ""
+        }`}
+      >
+        <span className={`material-symbols-outlined ${busy ? "animate-pulse" : ""}`} style={{ fontSize: 16 }}>download</span>
+      </button>
+      {open && (
+        <div className="absolute right-0 top-7 w-40 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg">
+          {[
+            ["csv", "CSV", "description"],
+            ["xlsx", "Excel (.xlsx)", "table_chart"],
+            ["pdf", "PDF", "picture_as_pdf"],
+          ].map(([kind, label, icon]) => (
+            <button
+              key={kind}
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                onExport(kind);
+              }}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+            >
+              <span className="material-symbols-outlined text-[var(--text-muted)]" style={{ fontSize: 16 }}>{icon}</span>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey, sort, onSort }) {
-  const rows = useMemo(() => {
-    const col = sort && columns.find((c) => c.sortKey === sort.key);
-    if (!col) return rawRows; // default: as built (biggest first)
-    const dir = sort.dir === "asc" ? 1 : -1;
-    return [...rawRows].sort((a, b) => {
-      const va = col.sortValue(a);
-      const vb = col.sortValue(b);
-      if (col.numeric) return ((Number(va) || 0) - (Number(vb) || 0)) * dir;
-      return String(va ?? "").localeCompare(String(vb ?? ""), "ja", { numeric: true }) * dir;
-    });
-  // columns are rebuilt every render; the sort only depends on the key, direction and rows
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rawRows, sort?.key, sort?.dir]);
+  const rows = useMemo(() => sortRows(rawRows, sort), [rawRows, sort]);
   const colgroup = (
     <colgroup>
       {columns.map((c, i) => <col key={i} style={c.width ? { width: c.width } : undefined} />)}
@@ -1034,7 +1092,7 @@ export default function FactorySpaceView() {
   const selectedExisting = nodes.filter((n) => selectedIds.has(n.id) && n.kind !== "empty");
   const runExport = async (kind) => {
     setExportOpen(false);
-    const exportNodes = selectedExisting.length ? selectedExisting : nodes;
+    const exportNodes = withSort(selectedExisting.length ? selectedExisting : nodes, sorts);
     setExporting(kind);
     setExportError(null);
     try {
@@ -1049,6 +1107,27 @@ export default function FactorySpaceView() {
     }
   };
   const canExport = !loading && nodes.some((n) => n.kind !== "empty");
+
+  const [exportingNodeId, setExportingNodeId] = useState(null);
+  const exportNode = useCallback(async (nodeId, kind) => {
+    const node = nodes.find((n) => n.id === nodeId);
+    if (!node || node.kind === "empty") return;
+    const [one] = withSort([node], sorts);
+    const meta = PROCESS_META[node.process];
+    const suffix = `${node.factory}_${meta?.ja ?? node.process}`;
+    setExportingNodeId(nodeId);
+    setExportError(null);
+    try {
+      if (kind === "csv") exportSpaceCsv([one], range, { suffix });
+      if (kind === "xlsx") await exportSpaceExcel([one], range, [node.factory], { suffix });
+      if (kind === "pdf") await exportSpacePdf([one], range, [node.factory], factoryColor, { suffix });
+    } catch (err) {
+      console.error("Table export failed:", err);
+      setExportError(err.message || String(err));
+    } finally {
+      setExportingNodeId(null);
+    }
+  }, [nodes, sorts, range, factoryColor]);
 
   // date presets
   const setPreset = (kind) => {
@@ -1263,6 +1342,8 @@ export default function FactorySpaceView() {
                 selected={selectedIds.has(n.id)}
                 sort={sorts[n.id]}
                 onSort={onSort}
+                onExportNode={exportNode}
+                exportBusy={exportingNodeId === n.id}
               />
             );
           })}

@@ -13,6 +13,36 @@ function processLabel(process) {
   return PROCESS_JA[process] ?? process;
 }
 
+// Column sort rules, shared by the on-screen tables and every export.
+export const SORT_FIELDS = {
+  sebanggo: { value: (r) => r.sebanggo },
+  hinban: { value: (r) => r.hinban },
+  labelHinban: { value: (r) => r.labelHinban },
+  total: { value: (r) => r.total, numeric: true },
+  ng: { value: (r) => r.ng, numeric: true },
+  rate: { value: (r) => rate(r.ng, r.total), numeric: true },
+  rolls: { value: (r) => r.rolls, numeric: true },
+  completed: { value: (r) => r.completed, numeric: true },
+  meters: { value: (r) => r.meters, numeric: true },
+};
+
+export function sortRows(rows, sort) {
+  const field = sort && SORT_FIELDS[sort.key];
+  if (!field) return rows; // default order: as built (biggest first)
+  const dir = sort.dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const va = field.value(a);
+    const vb = field.value(b);
+    if (field.numeric) return ((Number(va) || 0) - (Number(vb) || 0)) * dir;
+    return String(va ?? "").localeCompare(String(vb ?? ""), "ja", { numeric: true }) * dir;
+  });
+}
+
+// Same tables with each one's on-screen sort applied.
+export function withSort(nodes, sorts = {}) {
+  return nodes.map((n) => (sorts[n.id] ? { ...n, rows: sortRows(n.rows, sorts[n.id]) } : n));
+}
+
 function rate(ng, total) {
   return total > 0 ? Math.round((ng / total) * 10000) / 100 : 0;
 }
@@ -22,10 +52,10 @@ function factoryTitle(name) {
   return /[぀-ヿ一-鿿]/.test(name) ? `${name}工場` : name;
 }
 
-function baseName(range) {
-  return range.from === range.to
-    ? `工場別生産集計_${range.from}`
-    : `工場別生産集計_${range.from}_${range.to}`;
+function baseName(range, suffix = "") {
+  const period = range.from === range.to ? range.from : `${range.from}_${range.to}`;
+  const extra = suffix ? `_${String(suffix).replace(/[\\/:*?"<>|]/g, "_")}` : "";
+  return `工場別生産集計_${period}${extra}`;
 }
 
 function download(blob, filename) {
@@ -75,19 +105,19 @@ function csvCell(v) {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function exportSpaceCsv(nodes, range) {
+export function exportSpaceCsv(nodes, range, { suffix } = {}) {
   const lines = [
     [`期間`, range.from, range.to].map(csvCell).join(","),
     FLAT_HEADER.map(csvCell).join(","),
     ...flatRows(nodes).map((row) => row.map(csvCell).join(",")),
   ];
   // BOM so Excel opens the Japanese text correctly
-  download(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }), `${baseName(range)}.csv`);
+  download(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }), `${baseName(range, suffix)}.csv`);
 }
 
 // ─── Excel ────────────────────────────────────────────────────────────────────
 // Sheet 1 = summary per factory × process, Sheet 2 = every row, then one sheet per factory.
-export async function exportSpaceExcel(nodes, range, factories) {
+export async function exportSpaceExcel(nodes, range, factories, { suffix } = {}) {
   const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
   const period = range.from === range.to ? range.from : `${range.from} 〜 ${range.to}`;
@@ -127,7 +157,7 @@ export async function exportSpaceExcel(nodes, range, factories) {
     XLSX.utils.book_append_sheet(wb, ws, name);
   });
 
-  XLSX.writeFile(wb, `${baseName(range)}.xlsx`);
+  XLSX.writeFile(wb, `${baseName(range, suffix)}.xlsx`);
 }
 
 // ─── PDF ──────────────────────────────────────────────────────────────────────
@@ -156,7 +186,7 @@ function hexToRgb(hex) {
 }
 
 // One section per factory (big title), one table per process.
-export async function exportSpacePdf(nodes, range, factories, factoryColor) {
+export async function exportSpacePdf(nodes, range, factories, factoryColor, { suffix } = {}) {
   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   await loadJapaneseFont(doc);
@@ -248,5 +278,5 @@ export async function exportSpacePdf(nodes, range, factories, factoryColor) {
     doc.text(`${i} / ${pages}`, pageW - margin, pageH - 6, { align: "right" });
   }
 
-  doc.save(`${baseName(range)}.pdf`);
+  doc.save(`${baseName(range, suffix)}.pdf`);
 }
