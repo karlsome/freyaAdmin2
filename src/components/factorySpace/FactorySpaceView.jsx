@@ -603,7 +603,7 @@ function findMatches(nodes, query) {
 const SpaceNode = memo(function SpaceNode({
   node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort,
   onExportNode, exportBusy, dayList, emptyDays, metric = "qty", onMetric, onOpenDay, unsyncedDays,
-  cellSel, copyRef, onOpenProduct,
+  cellSel, copyRef, onOpenProduct, onSelStats,
 }) {
   const ref = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -639,7 +639,7 @@ const SpaceNode = memo(function SpaceNode({
       : "",
   }));
   const fixedH = node.fixedH ?? null;
-  const tableProps = { cols: node.cols, fixedH: Boolean(fixedH), cellSel, copyRef, isJa };
+  const tableProps = { cols: node.cols, fixedH: Boolean(fixedH), cellSel, copyRef, isJa, onSelStats };
   // 背番号 / 品番 open the masterDB product record
   const productCell = { onCell: (r) => () => onOpenProduct(node.factory, r), cellTitle: L("openProduct") };
   const metricOptions = psa
@@ -1009,7 +1009,7 @@ function NodeExportMenu({ open, setOpen, busy, title, onExport }) {
   );
 }
 
-function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey, sort, onSort, cols, fixedH, cellSel, copyRef, isJa }) {
+function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey, sort, onSort, cols, fixedH, cellSel, copyRef, isJa, onSelStats }) {
   const rows = useMemo(() => sortRows(rawRows, sort), [rawRows, sort]);
   const L = (k) => TEXT[k][isJa ? 1 : 0];
   const colW = (c) => (c.width != null ? Math.max(MIN_COL_W, c.width + (cols?.[colSizeKey(c)] ?? 0)) : undefined);
@@ -1068,10 +1068,12 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
     if (!copyRef || !selInfo) return undefined;
     const entry = { text: selInfo.text };
     copyRef.current = entry;
+    onSelStats?.(selInfo);
     return () => {
       if (copyRef.current === entry) copyRef.current = null;
+      onSelStats?.((cur) => (cur === selInfo ? null : cur));
     };
-  }, [copyRef, selInfo]);
+  }, [copyRef, selInfo, onSelStats]);
 
   const sumTable = (
     <table className="w-full flex-shrink-0 table-fixed text-[11px] font-mono border-t-2 border-[color:var(--border-strong,var(--border))]">
@@ -1206,18 +1208,6 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
         </table>
       </div>
       {sumTable}
-      {selInfo && selInfo.cells > 0 && (
-        <div className="mx-3 mt-1.5 flex flex-shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-[5px] bg-blue-500/10 px-2 py-1 text-[10px] font-mono text-[var(--text-primary)]">
-          {selInfo.numbers > 0 && (
-            <>
-              <span>{L("sum2")} <b>{fmt(Math.round(selInfo.sum * 100) / 100)}</b></span>
-              <span>{L("average")} <b>{fmt(Math.round((selInfo.sum / selInfo.numbers) * 100) / 100)}</b></span>
-            </>
-          )}
-          <span>{L("count")} <b>{fmt(selInfo.count)}</b></span>
-          <span className="ml-auto text-[var(--text-muted)]">{L("copyHint")}</span>
-        </div>
-      )}
     </div>
   );
 }
@@ -1618,6 +1608,7 @@ export default function FactorySpaceView() {
     cellSelRef.current = cellSel;
   }, [cellSel]);
   const copyRef = useRef(null); // { text } of the selected cells, set by the table
+  const [selStats, setSelStats] = useState(null); // { sum, numbers, count, cells } of the selected cells
   const suppressClick = useRef(false);
   const lastHandleDown = useRef({ key: null, t: 0 });
   const [copied, setCopied] = useState(false);
@@ -2583,6 +2574,7 @@ export default function FactorySpaceView() {
                 cellSel={cellSel?.nodeId === n.id ? cellSel : null}
                 copyRef={copyRef}
                 onOpenProduct={onOpenProduct}
+                onSelStats={setSelStats}
               />
             );
           })}
@@ -2635,15 +2627,38 @@ export default function FactorySpaceView() {
             {L("exportFailed")} ({exportError})
           </div>
         )}
+        {cellSel && selStats && selStats.cells > 0 && (
+          <div
+            className="absolute left-1/2 bottom-4 z-30 flex -translate-x-1/2 items-center gap-4 rounded-full border border-blue-300 bg-[var(--surface)] px-4 py-1.5 text-[12px] font-mono text-[var(--text-primary)] shadow-lg dark:border-blue-700"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {selStats.numbers > 0 && (
+              <>
+                <span><span className="text-[var(--text-muted)]">{L("sum2")}</span> <b>{fmt(Math.round(selStats.sum * 100) / 100)}</b></span>
+                <span><span className="text-[var(--text-muted)]">{L("average")}</span> <b>{fmt(Math.round((selStats.sum / selStats.numbers) * 100) / 100)}</b></span>
+              </>
+            )}
+            <span><span className="text-[var(--text-muted)]">{L("count")}</span> <b>{fmt(selStats.count)}</b></span>
+            <span className="text-[10px] text-[var(--text-muted)]">{L("copyHint")}</span>
+            <button
+              type="button"
+              title="Esc"
+              onClick={() => setCellSel(null)}
+              className="-mr-2 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            >
+              <span className="material-symbols-outlined" style={{ fontSize: 14 }}>close</span>
+            </button>
+          </div>
+        )}
         {productState && (
-          <div className={`absolute left-1/2 bottom-6 z-20 -translate-x-1/2 rounded-full border bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold shadow-sm ${
+          <div className={`absolute left-1/2 bottom-16 z-20 -translate-x-1/2 rounded-full border bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold shadow-sm ${
             productState === "missing" ? "border-amber-400 text-amber-700 dark:text-amber-300" : "border-[var(--border)] text-[var(--text-muted)]"
           }`}>
             {productState === "missing" ? L("productMissing") : L("productLoading")}
           </div>
         )}
         {copied && (
-          <div className="absolute left-1/2 bottom-6 z-20 -translate-x-1/2 rounded-full border border-blue-400 bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-blue-700 shadow-sm dark:text-blue-300">
+          <div className="absolute left-1/2 bottom-16 z-20 -translate-x-1/2 rounded-full border border-blue-400 bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-blue-700 shadow-sm dark:text-blue-300">
             {L("copied")}
           </div>
         )}
