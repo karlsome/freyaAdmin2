@@ -330,12 +330,14 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan =
 // plan are kept apart (node.unplanned).
 function addPlanNodes(byId, data, plan, daily, dayCount) {
   if (!plan?.rows?.length) return;
+  // Made is grouped by the part's masterDB 工場 (the same factory as its requirement),
+  // whichever factory actually pressed it; parts not in masterDB keep the press factory.
   const made = new Map(); // factory -> Map(key -> { key, sebanggo, hinban, total, days })
   (data.rows ?? []).forEach((r) => {
     if (r.process !== "pressDB") return;
-    const factory = r.factory || "—";
-    if (!made.has(factory)) made.set(factory, new Map());
     const key = `${r.sebanggo}|${r.hinban}`;
+    const factory = plan.partFactory?.[key] || r.factory || "—";
+    if (!made.has(factory)) made.set(factory, new Map());
     const m = made.get(factory);
     if (!m.has(key)) m.set(key, { key, sebanggo: r.sebanggo, hinban: r.hinban, total: 0, days: {} });
     const row = m.get(key);
