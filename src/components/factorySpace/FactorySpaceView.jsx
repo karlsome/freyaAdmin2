@@ -2603,10 +2603,12 @@ export default function FactorySpaceView() {
           />
         )}
 
-        {/* selection count */}
+        {/* bottom bar: selected tables + selected cells, side by side */}
+        {(selectedIds.size > 0 || (cellSel && selStats && selStats.cells > 0)) && (
+          <div className="pointer-events-none absolute bottom-6 left-1/2 z-30 flex max-w-[calc(100%-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2">
         {selectedIds.size > 0 && (
           <div
-            className="absolute bottom-8 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-blue-500/40 bg-[var(--surface)] py-1 pl-3 pr-1 text-[11px] font-semibold text-[var(--text-primary)] shadow-sm"
+            className="pointer-events-auto flex items-center gap-2 rounded-full border border-blue-500/40 bg-[var(--surface)] py-1 pl-3 pr-1 text-[11px] font-semibold text-[var(--text-primary)] shadow-sm"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <span className="h-2 w-2 rounded-full bg-blue-500" />
@@ -2621,15 +2623,9 @@ export default function FactorySpaceView() {
           </div>
         )}
 
-        {/* status */}
-        {exportError && (
-          <div className="absolute left-1/2 top-12 z-20 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-[var(--status-danger)] shadow-sm">
-            {L("exportFailed")} ({exportError})
-          </div>
-        )}
         {cellSel && selStats && selStats.cells > 0 && (
           <div
-            className="absolute left-1/2 bottom-4 z-30 flex -translate-x-1/2 items-center gap-4 rounded-full border border-blue-300 bg-[var(--surface)] px-4 py-1.5 text-[12px] font-mono text-[var(--text-primary)] shadow-lg dark:border-blue-700"
+            className="pointer-events-auto flex items-center gap-3 rounded-full border border-blue-500/40 bg-[var(--surface)] py-1 pl-3 pr-1 text-[11px] font-mono text-[var(--text-primary)] shadow-lg dark:border-blue-700"
             onPointerDown={(e) => e.stopPropagation()}
           >
             {selStats.numbers > 0 && (
@@ -2644,21 +2640,30 @@ export default function FactorySpaceView() {
               type="button"
               title="Esc"
               onClick={() => setCellSel(null)}
-              className="-mr-2 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
             >
               <span className="material-symbols-outlined" style={{ fontSize: 14 }}>close</span>
             </button>
           </div>
         )}
+          </div>
+        )}
+
+        {/* status */}
+        {exportError && (
+          <div className="absolute left-1/2 top-12 z-20 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-[var(--status-danger)] shadow-sm">
+            {L("exportFailed")} ({exportError})
+          </div>
+        )}
         {productState && (
-          <div className={`absolute left-1/2 bottom-16 z-20 -translate-x-1/2 rounded-full border bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold shadow-sm ${
+          <div className={`absolute left-1/2 bottom-[4.5rem] z-20 -translate-x-1/2 rounded-full border bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold shadow-sm ${
             productState === "missing" ? "border-amber-400 text-amber-700 dark:text-amber-300" : "border-[var(--border)] text-[var(--text-muted)]"
           }`}>
             {productState === "missing" ? L("productMissing") : L("productLoading")}
           </div>
         )}
         {copied && (
-          <div className="absolute left-1/2 bottom-16 z-20 -translate-x-1/2 rounded-full border border-blue-400 bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-blue-700 shadow-sm dark:text-blue-300">
+          <div className="absolute left-1/2 bottom-[4.5rem] z-20 -translate-x-1/2 rounded-full border border-blue-400 bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-blue-700 shadow-sm dark:text-blue-300">
             {L("copied")}
           </div>
         )}
