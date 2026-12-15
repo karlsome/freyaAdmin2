@@ -12,6 +12,7 @@ import SensorDetailPage from "./pages/SensorDetailPage";
 import SensorsPage from "./pages/SensorsPage";
 import DevicesPage from "./pages/DevicesPage";
 import UserManagementPage from "./pages/UserManagementPage";
+import CustomerManagementPage from "./pages/CustomerManagementPage";
 import PlaceholderPage from "./pages/PlaceholderPage";
 import MasterDBPage from "./pages/MasterDBPage";
 import PlannerPage from "./pages/PlannerPage";
@@ -46,7 +47,6 @@ import {
 
 const placeholderPages = [
   "notifications",
-  "customerManagement",
 ];
 
 const SHELL_INTRO_DURATION_MS = 900;
@@ -256,6 +256,7 @@ function App() {
               <Route path="/maintenance/submissions" element={<ChecklistSubmissionsPage />} />
               <Route path="/maintenance/submissions/tickets" element={<TicketSubmissionsPage />} />
               <Route path="/userManagement" element={<UserManagementPage />} />
+              <Route path="/customerManagement" element={<CustomerManagementPage />} />
               <Route path="/masterDB" element={<MasterDBPage />} />
               <Route path="/prototype" element={<PrototypePage />} />
               <Route path="/prototype/request" element={<PrototypeRequestPage />} />
