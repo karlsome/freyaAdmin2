@@ -11,7 +11,7 @@ const VIEW_KEY = "freya.factorySpace.view.v1";
 
 const NODE_W = 400;
 const COL_GAP = 220;
-const GROUP_PAD = 28; // tinted area around a factory's tables
+const GROUP_PAD = 28; // space between a factory's title and its tables
 const GROUP_HEAD = 96; // title area above the tables
 const ROW_GAP = 40;
 const MIN_SCALE = 0.1;
@@ -973,20 +973,18 @@ export default function FactorySpaceView() {
             return (
               <div
                 key={`group-${g.factory}`}
-                className="absolute left-0 top-0 rounded-[20px] transition-opacity duration-200"
+                className="pointer-events-none absolute left-0 top-0 transition-opacity duration-200"
                 style={{
                   transform: `translate(${g.x}px, ${g.y}px)`,
                   width: g.w,
                   height: g.h,
-                  background: `${color}0f`,
-                  border: `1.5px solid ${color}40`,
                   opacity: groupDimmed ? 0.35 : 1,
                 }}
               >
                 <div
                   data-space-group={g.factory}
                   title={isJa ? "ドラッグで工場ごと移動" : "Drag to move this whole factory"}
-                  className="absolute left-0 right-0 top-0 flex cursor-grab select-none flex-col justify-center gap-1.5 px-7 active:cursor-grabbing"
+                  className="pointer-events-auto absolute left-0 top-0 flex cursor-grab select-none flex-col justify-center gap-1.5 px-7 active:cursor-grabbing"
                   style={{ height: GROUP_HEAD + GROUP_PAD - 8 }}
                 >
                   <div className="flex items-center gap-3">
