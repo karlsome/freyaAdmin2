@@ -48,6 +48,7 @@ const TEXT = {
   fit: ["Fit all", "全体表示"],
   resetLayout: ["Reset layout", "配置をリセット"],
   resetConfirm: ["Put every table back in its default place?", "すべての表を初期配置に戻しますか？"],
+  resetFactory: ["Put this factory's tables back in their default place", "この工場の表を初期配置に戻す"],
   loading: ["Loading", "読み込み中"],
   noProduction: ["No production in this range", "この期間の生産はありません"],
   parts: ["parts", "品目"],
@@ -585,6 +586,17 @@ export default function FactorySpaceView() {
   // layout
   const [saved, setSaved] = useState(() => readJson(LAYOUT_KEY, {}));
   const positions = useMemo(() => computeLayout(nodes, factories, saved), [nodes, factories, saved]);
+  const defaultPositions = useMemo(() => computeLayout(nodes, factories, {}), [nodes, factories]);
+  // factories with at least one table away from its default spot (shows the reset icon)
+  const movedFactories = useMemo(() => {
+    const moved = new Set();
+    nodes.forEach((n) => {
+      const p = positions[n.id];
+      const d = defaultPositions[n.id];
+      if (p && d && (p.x !== d.x || p.y !== d.y)) moved.add(n.factory);
+    });
+    return moved;
+  }, [nodes, positions, defaultPositions]);
   const positionsRef = useRef(positions);
   const nodesRef = useRef(nodes);
   const heightsRef = useRef({});
@@ -949,6 +961,17 @@ export default function FactorySpaceView() {
       window.removeEventListener("blur", onBlur);
     };
   }, [clearSelection]);
+
+  // one factory back to its default slot; every other table stays where it is
+  const resetFactory = (factory) => {
+    const ids = nodesRef.current.filter((n) => n.factory === factory).map((n) => n.id);
+    setSaved((prev) => {
+      const next = { ...prev, ...positionsRef.current };
+      ids.forEach((id) => delete next[id]);
+      return next;
+    });
+    requestAnimationFrame(() => requestAnimationFrame(() => fitBounds(ids, { maxScale: FOCUS_SCALE })));
+  };
 
   const resetLayout = () => {
     if (!window.confirm(L("resetConfirm"))) return;
@@ -1347,6 +1370,17 @@ export default function FactorySpaceView() {
                     <span className="whitespace-nowrap text-[34px] font-bold leading-none tracking-tight" style={{ color }}>
                       {factoryTitle(g.factory)}
                     </span>
+                    {movedFactories.has(g.factory) && (
+                      <button
+                        type="button"
+                        data-no-drag
+                        title={L("resetFactory")}
+                        onClick={() => resetFactory(g.factory)}
+                        className="ml-1 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] shadow-2xs hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                      >
+                        <span className="material-symbols-outlined" style={{ fontSize: 22 }}>restart_alt</span>
+                      </button>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-7 text-[13px] font-mono text-[var(--text-muted)]">
                     {g.summary.map((item) => (
