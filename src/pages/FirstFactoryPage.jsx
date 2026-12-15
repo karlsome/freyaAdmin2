@@ -10,6 +10,7 @@ import { BASE_URL } from '../services/api';
 import { readStoredAuthUser, getAuthDisplayName } from '../utils/auth';
 import { openFirstFactorySchedulePrintWindow } from '../utils/firstFactoryPdfExport';
 import * as xlsx from 'xlsx';
+import { parseProductBlocks, saveProductPlan } from '../utils/excelProductPlan';
 import useEscapeClose from "../hooks/useEscapeClose";
 
 // 11/20 from 2026-11-20
@@ -412,30 +413,8 @@ export default function FirstFactoryPage() {
 
       if (currentBlock) parsedData.push(currentBlock);
 
-      // 2b. Product (加工品) blocks of the same sheet: a name row (B<customer>/<品番>,
-      // a 背番号, …), an 出荷 row, a 生産 row and an optional code row. Used by the
-      // Factory List Space view as each factory's required quantities.
-      const productBlocks = [];
-      const cellText = (v) => String(v ?? '').trim();
-      const dayNums = (row) => Array.from({ length: 31 }, (_, i) => Number(Number(row[5 + i] || 0).toFixed(3)) || 0);
-      for (let r = 0; r + 2 < rows.length; r++) {
-        const l1 = cellText(rows[r + 1]?.[3]);
-        const l2 = cellText(rows[r + 2]?.[3]);
-        const shipRow = l1 === '出荷' || (l1 === '受注' && cellText(rows[r + 1]?.[1]).startsWith('取数'));
-        if (!shipRow || l2 !== '生産') continue;
-        const codeRow = rows[r + 3] || [];
-        // a 3-row block: the next row is already the next block's name
-        const hasCode = !['出荷', '受注'].includes(cellText(rows[r + 4]?.[3]));
-        productBlocks.push({
-          row: r + 1,
-          group: cellText(rows[r][0]),
-          title: cellText(rows[r][1]),
-          code: hasCode ? cellText(codeRow[1]) : '',
-          ship: dayNums(rows[r + 1]),
-          prod: dayNums(rows[r + 2]),
-        });
-        r += hasCode ? 3 : 2;
-      }
+      // 2b. Product (加工品) blocks of the same sheet (Factory List › Space view required quantities)
+      const productBlocks = parseProductBlocks(rows);
 
       // 3. Post the parsed JSON back to backend
       const saveRes = await fetch(BASE_URL + 'api/production/sync-excel-save', {
@@ -448,17 +427,8 @@ export default function FirstFactoryPage() {
       if (saveJson.success) {
         // Product plan: separate collection, a failure here never undoes the sync above
         try {
-          const prodRes = await fetch(BASE_URL + 'api/production/sync-excel-products', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ month: monthToSync, blocks: productBlocks })
-          });
-          const prodJson = await prodRes.json();
-          if (prodJson.success) {
-            saveJson.message = `${saveJson.message} (+ ${prodJson.blocks} product plans, ${prodJson.matched} matched to masterDB)`;
-          } else {
-            console.warn('Product plan sync failed:', prodJson);
-          }
+          const prodJson = await saveProductPlan(monthToSync, productBlocks);
+          saveJson.message = `${saveJson.message} (+ ${prodJson.blocks} product plans, ${prodJson.matched} matched to masterDB)`;
         } catch (prodErr) {
           console.warn('Product plan sync failed:', prodErr);
         }

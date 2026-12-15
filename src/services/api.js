@@ -279,6 +279,9 @@ export async function fetchProductionData(factoryName, date) {
 // ─── Factory List "Space view" summary (per factory / process / 背番号) ───────
 // Required quantities (Excel product plan, 生産 row) per factory part per day.
 // { months: { 'YYYY-MM': { synced, syncedAt, blocks } }, rows: [{ factory, sebanggo, hinban, total, days }] }
+export function clearRequiredPlanCache() {
+  [..._cache.keys()].forEach((k) => { if (k.startsWith("requiredPlan_")) _cache.delete(k); });
+}
 export async function fetchRequiredPlan(from, to) {
   const key = `requiredPlan_${from}_${to}`;
   const cached = _getCached(key, SENSOR_TTL);

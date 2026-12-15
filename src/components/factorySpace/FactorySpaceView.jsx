@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { fetchFactorySpaceSummary, fetchMasterFactories, fetchRequiredPlan } from "../../services/api";
+import { clearRequiredPlanCache, fetchFactorySpaceSummary, fetchMasterFactories, fetchRequiredPlan } from "../../services/api";
+import { syncProductPlanMonths } from "../../utils/excelProductPlan";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf, sortRows, withSort, dayMetricValue } from "../../utils/factorySpaceExport";
 import { getDefectStatus } from "../../utils/statusHelpers";
@@ -94,7 +95,14 @@ const TEXT = {
   achieved: ["Achieved", "達成率"],
   unplanned: ["Made without a plan (not in Noda or the Excel)", "計画がない加工 (野田・Excelにない)"],
   planNotSynced: ["Excel plan not synced for", "Excel計画が未同期:"],
-  planSyncHint: ["use Sync from Excel on the First Factory page", "第一工場ページの「Excelから同期」で同期してください"],
+  planSyncHint: ["press Sync Excel", "「Excel同期」を押してください"],
+  syncExcel: ["Sync Excel", "Excel同期"],
+  syncExcelTitle: ["Load the required quantities (生産 row) for the months in this range from the master Excel. 第一工場 data is not changed.", "この期間の月の必要数（生産）をマスターExcelから読み込みます。第一工場のデータは変わりません。"],
+  syncing: ["Syncing Excel… (about a minute)", "Excel同期中…（約1分）"],
+  synced: ["Excel synced", "Excel同期完了"],
+  syncFailed: ["Excel sync failed", "Excel同期失敗"],
+  plans: ["plans", "件"],
+  matchedWord: ["matched", "照合"],
   sourceNoda: ["Required from Noda (customer orders, by 納入指示日)", "必要数: 野田（客先注文・納入指示日）"],
   sourceExcel: ["Required from the Excel plan (生産 row)", "必要数: Excel計画（生産）"],
   exportNoteSelected: ["Selected tables only ({n})", "選択中の表のみ ({n} 件)"],
@@ -1104,6 +1112,37 @@ export default function FactorySpaceView() {
     return () => { alive = false; };
   }, [range.from, range.to, rangeKey]);
   const plan = planResult.key === rangeKey ? planResult.data : null;
+
+  // Sync Excel: product plan of every month in the range (第一工場 data untouched)
+  const [excelSync, setExcelSync] = useState({ busy: false, msg: null, error: false });
+  const syncExcel = useCallback(async () => {
+    const T = (k) => TEXT[k][isJa ? 1 : 0];
+    const months = [...new Set([range.from.slice(0, 7), range.to.slice(0, 7)])];
+    for (let d = new Date(`${range.from.slice(0, 7)}-01T00:00:00Z`); d.toISOString().slice(0, 7) < range.to.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) {
+      months.push(d.toISOString().slice(0, 7));
+    }
+    const list = [...new Set(months)].sort();
+    setExcelSync({ busy: true, msg: null, error: false });
+    try {
+      const out = await syncProductPlanMonths(list);
+      const bad = out.filter((o) => !o.ok);
+      const ok = out.filter((o) => o.ok).map((o) => `${o.month}: ${o.blocks} ${T("plans")}, ${o.matched} ${T("matchedWord")}`);
+      setExcelSync({
+        busy: false,
+        error: bad.length > 0,
+        msg: [bad.length ? T("syncFailed") : T("synced"), ...ok, ...bad.map((o) => `${o.month}: ${o.error}`)].join(" · "),
+      });
+    } catch (err) {
+      setExcelSync({ busy: false, error: true, msg: `${T("syncFailed")}: ${err.message}` });
+    }
+    clearRequiredPlanCache();
+    setReloadTick((t) => t + 1);
+  }, [range.from, range.to, isJa]);
+  useEffect(() => {
+    if (!excelSync.msg || excelSync.busy) return undefined;
+    const t = setTimeout(() => setExcelSync((s) => ({ ...s, msg: null })), excelSync.error ? 15000 : 8000);
+    return () => clearTimeout(t);
+  }, [excelSync]);
   const unsyncedMonths = useMemo(
     () => Object.entries(plan?.months ?? {}).filter(([, m]) => !m.synced).map(([m]) => m),
     [plan]
@@ -1981,6 +2020,11 @@ export default function FactorySpaceView() {
           )}
         </div>
 
+        <button type="button" className={btnCls} onClick={syncExcel} disabled={excelSync.busy} title={L("syncExcelTitle")} style={excelSync.busy ? { opacity: 0.6, cursor: "wait" } : undefined}>
+          <span className={`material-symbols-outlined text-[var(--text-muted)] ${excelSync.busy ? "animate-spin" : ""}`} style={{ fontSize: 16 }}>sync</span>
+          {L("syncExcel")}
+        </button>
+
         <button type="button" className={btnCls} onClick={() => setReloadTick((t) => t + 1)}>
           <span className={`material-symbols-outlined text-[var(--text-muted)] ${loading ? "animate-spin" : ""}`} style={{ fontSize: 16 }}>refresh</span>
           {L("refresh")}
@@ -2141,7 +2185,14 @@ export default function FactorySpaceView() {
             {L("exportFailed")} ({exportError})
           </div>
         )}
-        {!loading && !result.error && unsyncedMonths.length > 0 && (
+        {(excelSync.busy || excelSync.msg) && (
+          <div className={`absolute left-1/2 top-12 z-20 max-w-[80%] -translate-x-1/2 rounded-full border bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold shadow-sm ${
+            excelSync.busy ? "border-[var(--border)] text-[var(--text-muted)]" : excelSync.error ? "border-[var(--status-danger)] text-[var(--status-danger)]" : "border-emerald-500 text-emerald-700 dark:text-emerald-300"
+          }`}>
+            {excelSync.busy ? L("syncing") : excelSync.msg}
+          </div>
+        )}
+        {!loading && !result.error && !excelSync.busy && unsyncedMonths.length > 0 && (
           <div className="absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-amber-400 bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-amber-700 shadow-sm dark:text-amber-300">
             {L("planNotSynced")} {unsyncedMonths.join(", ")} — {L("planSyncHint")}
           </div>
