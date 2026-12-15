@@ -20,7 +20,7 @@ const SORT_KEY = "freya.factorySpace.sort.v1";
 const OLD_LAYOUT_DAILY_KEY = "freya.factorySpace.layout.daily.v1"; // no longer used (one arrangement now)
 const METRIC_KEY = "freya.factorySpace.metric.v1";
 const OLD_MODE_KEY = "freya.factorySpace.mode.v1"; // mode is kept with the range now
-// { preset: "today" | "last7" | "month" } (rolls with the date) or { from, to },
+// { preset: "today" | "week" | "month" } (rolls with the date) or { from, to },
 // plus mode: "summary" | "daily" chosen for that range
 const RANGE_KEY = "freya.factorySpace.range.v1";
 // { [tableId]: { summary: { w, h }, daily: { w, h }, cols: { [columnKey]: deltaPx } } }
@@ -59,7 +59,7 @@ const TEXT = {
   from: ["From", "開始"],
   to: ["To", "終了"],
   today: ["Today", "今日"],
-  last7: ["7 days", "7日間"],
+  thisWeek: ["This week", "今週"],
   thisMonth: ["This month", "今月"],
   search: ["Search 背番号, 品番, factory, process", "背番号・品番・工場・工程で検索"],
   matches: ["matches", "件"],
@@ -148,9 +148,10 @@ function dayStr(d) {
 }
 function presetRange(kind) {
   const now = new Date();
-  if (kind === "last7") {
+  if (kind === "week" || kind === "last7") {
+    // Monday of this week to today ("last7" = the old 7-days preset, saved before)
     const start = new Date(now);
-    start.setDate(start.getDate() - 6);
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
     return { from: dayStr(start), to: todayStr() };
   }
   if (kind === "month") return { from: dayStr(new Date(now.getFullYear(), now.getMonth(), 1)), to: todayStr() };
@@ -1289,7 +1290,7 @@ export default function FactorySpaceView() {
   // data
   const [range, setRangeRaw] = useState(() => {
     const saved = readJson(RANGE_KEY, null);
-    if (saved?.preset) return presetRange(saved.preset);
+    if (saved?.preset) return presetRange(saved.preset === "last7" ? "week" : saved.preset);
     const ok = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
     if (ok(saved?.from) && ok(saved?.to) && saved.from <= saved.to) {
       const t = todayStr();
@@ -2367,10 +2368,9 @@ export default function FactorySpaceView() {
   const presetActive = (kind) => {
     const t = todayStr();
     if (kind === "today") return range.from === t && range.to === t;
-    if (kind === "last7") {
-      const s = new Date();
-      s.setDate(s.getDate() - 6);
-      return range.from === dayStr(s) && range.to === t;
+    if (kind === "week") {
+      const w = presetRange("week");
+      return range.from === w.from && range.to === w.to;
     }
     const now = new Date();
     return range.from === dayStr(new Date(now.getFullYear(), now.getMonth(), 1)) && range.to === t;
@@ -2392,7 +2392,7 @@ export default function FactorySpaceView() {
           <input type="date" className={inputCls} value={range.to} max={todayStr()} onChange={(e) => setTo(e.target.value)} />
         </label>
         <div className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--surface-hover)] p-0.5 gap-0.5">
-          {[["today", "today"], ["last7", "last7"], ["month", "thisMonth"]].map(([kind, label]) => (
+          {[["today", "today"], ["week", "thisWeek"], ["month", "thisMonth"]].map(([kind, label]) => (
             <button
               key={kind}
               type="button"
