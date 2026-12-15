@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { useDashboardData } from "../hooks/useDashboardData";
 import FactoryCard from "../components/FactoryCard";
 import PageHeader from "../components/PageHeader";
@@ -25,21 +25,26 @@ export default function FactoriesPage() {
 
   const [firstFactoryRoll, setFirstFactoryRoll] = useState(null);
   const [showFirstFactoryModal, setShowFirstFactoryModal] = useState(false);
-  const [tab, setTab] = useState(() => {
+  // tab lives in the address (/factories/cards, /factories/space); plain /factories
+  // opens the tab used last in this browser
+  const { tab: tabParam } = useParams();
+  const savedTab = () => {
     try {
       return localStorage.getItem(TAB_KEY) === "space" ? "space" : "cards";
     } catch {
       return "cards";
     }
-  });
-  const changeTab = (key) => {
-    setTab(key);
+  };
+  const tab = TABS.some((x) => x.key === tabParam) ? tabParam : savedTab();
+  useEffect(() => {
+    if (tabParam !== tab) navigate(`/factories/${tab}`, { replace: true });
     try {
-      localStorage.setItem(TAB_KEY, key);
+      localStorage.setItem(TAB_KEY, tab);
     } catch {
       // ignore
     }
-  };
+  }, [tab, tabParam, navigate]);
+  const changeTab = (key) => navigate(`/factories/${key}`);
 
   const total    = factories.length;
   const normal   = factories.filter((f) => getDefectStatus(f.defectRate).level === "normal").length;

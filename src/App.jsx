@@ -261,6 +261,7 @@ function App() {
               <Route path="/prototype/request" element={<PrototypeRequestPage />} />
               <Route path="/prototype/request/:shisakuId" element={<PrototypeRequestPage />} />
               <Route path="/factories" element={<FactoriesPage />} />
+              <Route path="/factories/:tab" element={<FactoriesPage />} />
               <Route path="/sensors" element={<SensorsPage />} />
               <Route path="/devices" element={<DevicesPage />} />
               <Route path="/factory/overview" element={<FactoryDetailPage combined />} />
