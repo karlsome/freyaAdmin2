@@ -6,7 +6,7 @@ import MasterTabNav from '../components/MasterTabNav';
 import PageHeader from '../components/PageHeader';
 import MaterialDetailModal from '../components/MaterialDetailModal';
 import DataTable from '../components/DataTable';
-import { BASE_URL } from '../services/api';
+import { BASE_URL, fetchExcelSyncStatus, dismissExcelSyncReport } from '../services/api';
 import { readStoredAuthUser, getAuthDisplayName } from '../utils/auth';
 import { openFirstFactorySchedulePrintWindow } from '../utils/firstFactoryPdfExport';
 import * as xlsx from 'xlsx';
@@ -152,6 +152,30 @@ export default function FirstFactoryPage() {
   const [syncTargetMonth, setSyncTargetMonth] = useState(selectedMonth);
   const [syncImpactReport, setSyncImpactReport] = useState([]);
   const [isImpactModalOpen, setIsImpactModalOpen] = useState(false);
+  // nightly Excel sync (02:00 JST): schedule changes it found, until someone dismisses them
+  const [nightlyReport, setNightlyReport] = useState(null);
+  const [impactFromNightly, setImpactFromNightly] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    fetchExcelSyncStatus().then((s) => { if (alive) setNightlyReport(s?.pending || null); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const openNightlyReport = () => {
+    if (!nightlyReport) return;
+    const days = (nightlyReport.results || []).flatMap((r) => r.impact || []);
+    setSyncImpactReport(days.sort((a, b) => a.dateKey.localeCompare(b.dateKey)));
+    setImpactFromNightly(nightlyReport.startedAt);
+    setIsImpactModalOpen(true);
+  };
+  const dismissNightlyReport = async () => {
+    if (!nightlyReport?._id) return;
+    try {
+      await dismissExcelSyncReport(nightlyReport._id, getAuthDisplayName(readStoredAuthUser()) || '');
+      setNightlyReport(null);
+    } catch (err) {
+      console.warn('Dismiss nightly report failed:', err);
+    }
+  };
   const [isDiscrepancyModalOpen, setIsDiscrepancyModalOpen] = useState(false);
   const [setupComments, setSetupComments] = useState({});
   const [commentModalItem, setCommentModalItem] = useState(null);
@@ -523,6 +547,7 @@ export default function FirstFactoryPage() {
 
         if (impact.length > 0) {
           setSyncImpactReport(impact);
+          setImpactFromNightly(null);
           setIsImpactModalOpen(true);
         } else {
           alert(saveJson.message);
@@ -2297,6 +2322,7 @@ export default function FirstFactoryPage() {
               <div className="text-xs text-[var(--text-muted)] text-right freya-tabular">
                 <span className="block font-medium">{language === 'ja' ? '最終同期:' : 'Last Synced:'}</span>
                 <span>{lastSynced}</span>
+                <span className="block text-[10px]">{language === 'ja' ? '毎日 2:00 に自動同期' : 'Auto sync daily at 2:00'}</span>
               </div>
             )}
             <button 
@@ -2314,6 +2340,23 @@ export default function FirstFactoryPage() {
           </div>
         }
       />
+
+      {nightlyReport && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-[8px] border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs">
+          <span className="material-symbols-outlined text-amber-600" style={{ fontSize: 18 }}>event_busy</span>
+          <span className="flex-1 min-w-[200px] text-[var(--text-primary)]">
+            {language === 'ja'
+              ? `夜間のExcel自動同期 (${new Date(nightlyReport.startedAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}) で、保存済みスケジュールと合わない日が ${nightlyReport.impactCount} 日あります。`
+              : `The nightly Excel sync (${new Date(nightlyReport.startedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}) found saved schedules that no longer match the Excel on ${nightlyReport.impactCount} day${nightlyReport.impactCount === 1 ? '' : 's'}.`}
+          </span>
+          <button type="button" onClick={openNightlyReport} className="rounded-[6px] bg-[var(--freya-blue)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--freya-blue-hover)] transition-colors cursor-pointer">
+            {language === 'ja' ? '確認する' : 'Review'}
+          </button>
+          <button type="button" onClick={dismissNightlyReport} className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-raised)] transition-colors cursor-pointer">
+            {language === 'ja' ? '閉じる(全員)' : 'Dismiss for everyone'}
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <MasterTabNav 
@@ -4366,7 +4409,11 @@ export default function FirstFactoryPage() {
 
             <div className="p-4 flex-1 overflow-y-auto flex flex-col gap-3">
               <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-3 text-xs text-[var(--text-secondary)] leading-relaxed">
-                {t('ff_syncImpactDesc')}
+                {impactFromNightly
+                  ? (language === 'ja'
+                    ? `夜間の自動同期 (${new Date(impactFromNightly).toLocaleString('ja-JP')}) の結果です。`
+                    : `From the nightly auto sync (${new Date(impactFromNightly).toLocaleString('en-US')}).`)
+                  : t('ff_syncImpactDesc')}
               </div>
 
               <div className="flex flex-col gap-2.5">

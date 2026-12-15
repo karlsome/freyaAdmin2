@@ -115,7 +115,7 @@ const TEXT = {
   planNotSynced: ["Excel plan not synced for", "Excel計画が未同期:"],
   planSyncHint: ["press Sync Excel", "「Excel同期」を押してください"],
   syncExcel: ["Sync Excel", "Excel同期"],
-  syncExcelTitle: ["Load the required quantities (生産 row) for the months in this range from the master Excel. 第一工場 data is not changed.", "この期間の月の必要数（生産）をマスターExcelから読み込みます。第一工場のデータは変わりません。"],
+  syncExcelTitle: ["Load the required quantities (生産 row) for the months in this range from the master Excel now. 第一工場 data is not changed. It also syncs automatically every day at 2:00 (this month and next).", "この期間の月の必要数（生産）を今すぐマスターExcelから読み込みます。第一工場のデータは変わりません。毎日 2:00 にも自動同期されます（今月と来月）。"],
   syncing: ["Syncing Excel… (about a minute)", "Excel同期中…（約1分）"],
   synced: ["Excel synced", "Excel同期完了"],
   syncFailed: ["Excel sync failed", "Excel同期失敗"],

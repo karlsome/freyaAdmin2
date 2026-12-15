@@ -279,6 +279,22 @@ export async function fetchProductionData(factoryName, date) {
 // ─── Factory List "Space view" summary (per factory / process / 背番号) ───────
 // Required quantities (Excel product plan, 生産 row) per factory part per day.
 // { months: { 'YYYY-MM': { synced, syncedAt, blocks } }, rows: [{ factory, sebanggo, hinban, total, days }] }
+// Nightly Excel sync (Render Cron Job, 02:00 JST): last run + schedule-change report not yet dismissed
+export async function fetchExcelSyncStatus() {
+  const res = await fetch(`${BASE_URL}api/production/excel-sync-status`);
+  if (!res.ok) throw new Error(`Excel sync status failed (${res.status})`);
+  return res.json();
+}
+export async function dismissExcelSyncReport(id, by) {
+  const res = await fetch(`${BASE_URL}api/production/excel-sync-status/dismiss`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, by }),
+  });
+  if (!res.ok) throw new Error(`Dismiss failed (${res.status})`);
+  return res.json();
+}
+
 export function clearRequiredPlanCache() {
   [..._cache.keys()].forEach((k) => { if (k.startsWith("requiredPlan_")) _cache.delete(k); });
 }
