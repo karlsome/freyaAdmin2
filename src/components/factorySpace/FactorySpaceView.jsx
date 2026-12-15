@@ -19,6 +19,8 @@ const SORT_KEY = "freya.factorySpace.sort.v1";
 const OLD_LAYOUT_DAILY_KEY = "freya.factorySpace.layout.daily.v1"; // no longer used (one arrangement now)
 const METRIC_KEY = "freya.factorySpace.metric.v1";
 const MODE_KEY = "freya.factorySpace.mode.v1";
+// { preset: "today" | "last7" | "month" } (rolls with the date) or { from, to }
+const RANGE_KEY = "freya.factorySpace.range.v1";
 
 const NODE_W = 400; // summary table width
 const DAY_W = 58; // one day column in daily mode
@@ -120,6 +122,17 @@ function factoryTitle(name) {
 function dayStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+function presetRange(kind) {
+  const now = new Date();
+  if (kind === "last7") {
+    const start = new Date(now);
+    start.setDate(start.getDate() - 6);
+    return { from: dayStr(start), to: todayStr() };
+  }
+  if (kind === "month") return { from: dayStr(new Date(now.getFullYear(), now.getMonth(), 1)), to: todayStr() };
+  return { from: todayStr(), to: todayStr() };
+}
+
 function todayStr() {
   return dayStr(new Date());
 }
@@ -329,7 +342,7 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan =
 // required = Excel product plan (生産 row), made = pressDB. Parts made without a
 // plan are kept apart (node.unplanned).
 function addPlanNodes(byId, data, plan, daily, dayCount) {
-  if (!plan?.rows?.length) return;
+  if (!plan) return;
   // Made is grouped by the part's masterDB 工場 (the same factory as its requirement),
   // whichever factory actually pressed it; parts not in masterDB keep the press factory.
   const made = new Map(); // factory -> Map(key -> { key, sebanggo, hinban, total, days })
@@ -345,8 +358,9 @@ function addPlanNodes(byId, data, plan, daily, dayCount) {
     row.total += qty;
     if (r.date) row.days[r.date] = (row.days[r.date] || 0) + qty;
   });
-  const byFactory = new Map();
-  plan.rows.forEach((p) => {
+  // every factory with a requirement or with press work in the range gets a table
+  const byFactory = new Map([...made.keys()].filter((f) => f !== "—").map((f) => [f, []]));
+  (plan.rows ?? []).forEach((p) => {
     if (!byFactory.has(p.factory)) byFactory.set(p.factory, []);
     byFactory.get(p.factory).push(p);
   });
@@ -550,7 +564,8 @@ const SpaceNode = memo(function SpaceNode({
 }) {
   const ref = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [unplannedOpen, setUnplannedOpen] = useState(false);
+  const [unplannedOpenRaw, setUnplannedOpen] = useState(null); // null = default
+  const unplannedOpen = unplannedOpenRaw ?? node.rows.length === 0;
   const L = (k) => TEXT[k][isJa ? 1 : 0];
   const meta = PROCESS_META[node.process] ?? { en: node.process, ja: node.process, accent: "#64748b" };
   const psa = node.kind === "psa";
@@ -762,7 +777,11 @@ const SpaceNode = memo(function SpaceNode({
               <Stat label={L("required")} value={fmt(node.sum.required)} />
               <Stat label={L("made")} value={fmt(node.sum.made)} />
               <Stat label={L("lacking")} value={fmt(node.sum.lacking)} className={lackCls(node.sum.lacking)} />
-              <Stat label={L("achieved")} value={`${achieved.toFixed(0)}%`} className={achieved >= 100 ? "text-[var(--status-normal,#16a34a)]" : "text-amber-600"} />
+              <Stat
+                label={L("achieved")}
+                value={node.sum.required > 0 ? `${achieved.toFixed(0)}%` : "—"}
+                className={node.sum.required <= 0 ? "text-[var(--text-muted)]" : achieved >= 100 ? "text-[var(--status-normal,#16a34a)]" : "text-amber-600"}
+              />
             </div>
             <NodeTable
               columns={columns}
@@ -778,7 +797,7 @@ const SpaceNode = memo(function SpaceNode({
                 <button
                   type="button"
                   data-no-drag
-                  onClick={() => setUnplannedOpen((o) => !o)}
+                  onClick={() => setUnplannedOpen((o) => !(o ?? node.rows.length === 0))}
                   className="flex w-full cursor-pointer items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
                   <span className="material-symbols-outlined" style={{ fontSize: 15 }}>{unplannedOpen ? "expand_less" : "expand_more"}</span>
@@ -1065,7 +1084,16 @@ export default function FactorySpaceView() {
   useEffect(() => () => clearTimeout(sharpTimer.current), []);
 
   // data
-  const [range, setRangeRaw] = useState(() => ({ from: todayStr(), to: todayStr() }));
+  const [range, setRangeRaw] = useState(() => {
+    const saved = readJson(RANGE_KEY, null);
+    if (saved?.preset) return presetRange(saved.preset);
+    const ok = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+    if (ok(saved?.from) && ok(saved?.to) && saved.from <= saved.to) {
+      const t = todayStr();
+      return { from: saved.from > t ? t : saved.from, to: saved.to > t ? t : saved.to };
+    }
+    return presetRange("today");
+  });
   const dayList = useMemo(() => datesBetween(range.from, range.to), [range.from, range.to]);
   const dayCount = dayList.length;
   const dailyRangeOk = dayCount >= 2 && dayCount <= MAX_DAILY_DAYS;
@@ -1073,10 +1101,11 @@ export default function FactorySpaceView() {
   // user can still flip it, and the choice for the current range is kept.
   const [mode, setMode] = useState(() => (readJson(MODE_KEY, "summary") === "daily" ? "daily" : "summary"));
   const rangeRef = useRef(range);
-  const setRange = useCallback((next) => {
+  const setRange = useCallback((next, preset = null) => {
     const r = typeof next === "function" ? next(rangeRef.current) : next;
     rangeRef.current = r;
     setRangeRaw(r);
+    writeJson(RANGE_KEY, preset ? { preset } : { from: r.from, to: r.to });
     const n = datesBetween(r.from, r.to).length;
     setMode(n >= 2 && n <= MAX_DAILY_DAYS ? "daily" : "summary");
   }, []);
@@ -1872,16 +1901,7 @@ export default function FactorySpaceView() {
   }, [nodes, sorts, metrics, range, factoryColor, daily, dayList]);
 
   // date presets
-  const setPreset = (kind) => {
-    const now = new Date();
-    if (kind === "today") setRange({ from: todayStr(), to: todayStr() });
-    if (kind === "last7") {
-      const start = new Date(now);
-      start.setDate(start.getDate() - 6);
-      setRange({ from: dayStr(start), to: todayStr() });
-    }
-    if (kind === "month") setRange({ from: dayStr(new Date(now.getFullYear(), now.getMonth(), 1)), to: todayStr() });
-  };
+  const setPreset = (kind) => setRange(presetRange(kind), kind);
   const setFrom = (v) => v && setRange((r) => (v > r.to ? { from: v, to: v } : { ...r, from: v }));
   const setTo = (v) => v && setRange((r) => (v < r.from ? { from: v, to: v } : { ...r, to: v }));
   const presetActive = (kind) => {
