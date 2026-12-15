@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchFactorySpaceSummary, fetchMasterFactories } from "../../services/api";
 import { useLanguage } from "../../contexts/LanguageContext";
+import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf } from "../../utils/factorySpaceExport";
 
 // ─── Factory List › Space view ────────────────────────────────────────────────
 // A free canvas (pan / zoom) with one table per factory × process. Tables can be
@@ -60,6 +61,10 @@ const TEXT = {
   hint: ["Drag empty space to pan · Ctrl/⌘ + scroll or pinch to zoom · drag a table to move it · drag a factory title to move the whole factory", "空白をドラッグで移動・Ctrl/⌘ + スクロールでズーム・表をドラッグで配置・工場名をドラッグで工場ごと移動"],
   loadError: ["Could not load data", "データを読み込めませんでした"],
   expand: ["Show all rows", "全行を表示"],
+  export: ["Export", "エクスポート"],
+  exporting: ["Exporting", "出力中"],
+  exportNote: ["All tables in the selected period", "選択期間のすべての表"],
+  exportFailed: ["Export failed", "エクスポートに失敗しました"],
   collapse: ["Show fewer rows", "行を折りたたむ"],
 };
 
@@ -852,6 +857,27 @@ export default function FactorySpaceView() {
     };
   }).filter(Boolean), [factories, nodes, positions, heights, isJa]);
 
+  // export
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState(null);
+  const [exportError, setExportError] = useState(null);
+  const runExport = async (kind) => {
+    setExportOpen(false);
+    setExporting(kind);
+    setExportError(null);
+    try {
+      if (kind === "csv") exportSpaceCsv(nodes, range);
+      if (kind === "xlsx") await exportSpaceExcel(nodes, range, factories);
+      if (kind === "pdf") await exportSpacePdf(nodes, range, factories, factoryColor);
+    } catch (err) {
+      console.error("Space view export failed:", err);
+      setExportError(err.message || String(err));
+    } finally {
+      setExporting(null);
+    }
+  };
+  const canExport = !loading && nodes.some((n) => n.kind !== "empty");
+
   // date presets
   const setPreset = (kind) => {
     const now = new Date();
@@ -936,6 +962,42 @@ export default function FactorySpaceView() {
               <IconBtn icon="keyboard_arrow_down" onClick={() => step(1)} />
               <IconBtn icon="close" onClick={clearSearch} />
             </div>
+          )}
+        </div>
+
+        <div className="relative">
+          <button
+            type="button"
+            className={`${btnCls} disabled:opacity-50 disabled:cursor-not-allowed`}
+            disabled={!canExport || Boolean(exporting)}
+            onClick={() => setExportOpen((o) => !o)}
+          >
+            <span className={`material-symbols-outlined text-[var(--text-muted)] ${exporting ? "animate-pulse" : ""}`} style={{ fontSize: 16 }}>download</span>
+            {exporting ? `${L("exporting")}…` : L("export")}
+            <span className="material-symbols-outlined text-[var(--text-muted)]" style={{ fontSize: 16 }}>expand_more</span>
+          </button>
+          {exportOpen && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setExportOpen(false)} />
+              <div className="absolute right-0 top-9 z-50 w-56 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg">
+                <p className="px-2.5 pb-1 pt-1.5 text-[10px] text-[var(--text-muted)]">{L("exportNote")}</p>
+                {[
+                  ["csv", "CSV", "description"],
+                  ["xlsx", "Excel (.xlsx)", "table_chart"],
+                  ["pdf", "PDF", "picture_as_pdf"],
+                ].map(([kind, label, icon]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => runExport(kind)}
+                    className="flex w-full items-center gap-2 rounded-[4px] px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+                  >
+                    <span className="material-symbols-outlined text-[var(--text-muted)]" style={{ fontSize: 16 }}>{icon}</span>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
         </div>
 
@@ -1046,6 +1108,11 @@ export default function FactorySpaceView() {
         </div>
 
         {/* status */}
+        {exportError && (
+          <div className="absolute left-1/2 top-12 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-[var(--status-danger)] shadow-sm">
+            {L("exportFailed")} ({exportError})
+          </div>
+        )}
         {(loading || result.error) && (
           <div className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold shadow-sm">
             {result.error && !loading
