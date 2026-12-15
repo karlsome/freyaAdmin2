@@ -17,6 +17,7 @@ const COL_GAP = 220; // between factories
 const PROC_GAP = 40; // between process tables of one factory
 const GROUP_PAD = 28; // space between a factory's title and its tables
 const GROUP_HEAD = 96; // title area above the tables
+const CLUSTER_GAP = 300; // tables of one factory further apart than this get their own title
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 2.5;
 const FOCUS_SCALE = 1.1;
@@ -58,7 +59,7 @@ const TEXT = {
   meters: ["Meters", "メートル"],
   labelHinban: ["Label", "ラベル"],
   sum: ["Total", "合計"],
-  hint: ["Scroll: zoom · Middle-drag or Space + drag: pan · Click: select (Shift adds) · Drag on empty space: select several · Drag a table: move selection · Arrow keys: nudge · Drag a factory title: move the factory", "スクロール: ズーム・中ボタン / Space + ドラッグ: 移動・クリック: 選択 (Shift で追加)・空白をドラッグ: 範囲選択・表をドラッグ: 選択中を移動・矢印キー: 微調整・工場名をドラッグ: 工場ごと移動"],
+  hint: ["Scroll: zoom · Middle-drag or Space + drag: pan · Click: select (Shift adds) · Drag on empty space: select several · Drag a table: move selection · Arrow keys: nudge · Drag a factory title: move its tables", "スクロール: ズーム・中ボタン / Space + ドラッグ: 移動・クリック: 選択 (Shift で追加)・空白をドラッグ: 範囲選択・表をドラッグ: 選択中を移動・矢印キー: 微調整・工場名をドラッグ: その表を移動"],
   loadError: ["Could not load data", "データを読み込めませんでした"],
   export: ["Export", "エクスポート"],
   exporting: ["Exporting", "出力中"],
@@ -768,8 +769,12 @@ export default function FactorySpaceView() {
     const nodeEl = e.target.closest("[data-space-node]");
 
     if (groupEl) {
-      const factory = groupEl.getAttribute("data-space-group");
-      const ids = nodesRef.current.filter((n) => n.factory === factory).map((n) => n.id);
+      let ids = [];
+      try {
+        ids = JSON.parse(groupEl.getAttribute("data-space-group-ids") || "[]");
+      } catch {
+        ids = [];
+      }
       bringToFront(ids);
       drag.current = {};
       startMove(ids, e);
@@ -1055,35 +1060,68 @@ export default function FactorySpaceView() {
   const activeMatch = activeIndex >= 0 ? matches[activeIndex] : null;
 
   // one tinted area + big title per factory, wrapped around wherever its tables are
-  const groups = useMemo(() => factories.map((factory) => {
-    const own = nodes.filter((n) => n.factory === factory);
-    if (own.length === 0) return null;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    own.forEach((n) => {
-      const p = positions[n.id];
-      const h = heights[n.id] ?? estimateHeight(n);
-      minX = Math.min(minX, p.x);
-      minY = Math.min(minY, p.y);
-      maxX = Math.max(maxX, p.x + NODE_W);
-      maxY = Math.max(maxY, p.y + h);
-    });
-    const summary = own
-      .filter((n) => n.kind !== "empty")
-      .map((n) => {
-        const meta = PROCESS_META[n.process] ?? { en: n.process, ja: n.process };
-        const value = n.kind === "psa" ? `${fmt(n.sum.meters)} m` : `${fmt(n.sum.total)}`;
-        return { label: isJa ? meta.ja : meta.en, value, accent: meta.accent };
+  // A title per cluster of a factory's tables: tables within CLUSTER_GAP of each other
+  // (chained) share one title; a table dragged far away gets its own title.
+  const groups = useMemo(() => {
+    const out = [];
+    factories.forEach((factory) => {
+      const own = nodes.filter((n) => n.factory === factory);
+      if (own.length === 0) return;
+      const box = (n) => {
+        const p = positions[n.id];
+        return { x1: p.x, y1: p.y, x2: p.x + NODE_W, y2: p.y + (heights[n.id] ?? estimateHeight(n)) };
+      };
+      const boxes = own.map(box);
+      const gap = (a, b) => Math.hypot(
+        Math.max(0, Math.max(a.x1, b.x1) - Math.min(a.x2, b.x2)),
+        Math.max(0, Math.max(a.y1, b.y1) - Math.min(a.y2, b.y2))
+      );
+      // single-link clustering (a handful of tables per factory)
+      const clusterOf = own.map((_, k) => k);
+      const find = (k) => (clusterOf[k] === k ? k : (clusterOf[k] = find(clusterOf[k])));
+      for (let a = 0; a < own.length; a += 1) {
+        for (let b = a + 1; b < own.length; b += 1) {
+          if (gap(boxes[a], boxes[b]) <= CLUSTER_GAP) clusterOf[find(a)] = find(b);
+        }
+      }
+      const clusters = new Map();
+      own.forEach((n, k) => {
+        const root = find(k);
+        if (!clusters.has(root)) clusters.set(root, []);
+        clusters.get(root).push(k);
       });
-    return {
-      factory,
-      ids: own.map((n) => n.id),
-      x: minX - GROUP_PAD,
-      y: minY - GROUP_HEAD - GROUP_PAD,
-      w: maxX - minX + GROUP_PAD * 2,
-      h: maxY - minY + GROUP_HEAD + GROUP_PAD * 2,
-      summary,
-    };
-  }).filter(Boolean), [factories, nodes, positions, heights, isJa]);
+
+      clusters.forEach((members) => {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        members.forEach((k) => {
+          minX = Math.min(minX, boxes[k].x1);
+          minY = Math.min(minY, boxes[k].y1);
+          maxX = Math.max(maxX, boxes[k].x2);
+          maxY = Math.max(maxY, boxes[k].y2);
+        });
+        const clusterNodes = members.map((k) => own[k]);
+        const summary = clusterNodes
+          .filter((n) => n.kind !== "empty")
+          .map((n) => {
+            const meta = PROCESS_META[n.process] ?? { en: n.process, ja: n.process };
+            const value = n.kind === "psa" ? `${fmt(n.sum.meters)} m` : `${fmt(n.sum.total)}`;
+            return { label: isJa ? meta.ja : meta.en, value, accent: meta.accent };
+          });
+        const ids = clusterNodes.map((n) => n.id);
+        out.push({
+          key: `${factory}#${[...ids].sort()[0]}`,
+          factory,
+          ids,
+          x: minX - GROUP_PAD,
+          y: minY - GROUP_HEAD - GROUP_PAD,
+          w: maxX - minX + GROUP_PAD * 2,
+          h: maxY - minY + GROUP_HEAD + GROUP_PAD * 2,
+          summary,
+        });
+      });
+    });
+    return out;
+  }, [factories, nodes, positions, heights, isJa]);
 
   // export
   const [exportOpen, setExportOpen] = useState(false);
@@ -1288,7 +1326,7 @@ export default function FactorySpaceView() {
             const groupDimmed = searchActive && matches.length > 0 && !g.ids.some((id) => matchInfo.has(id));
             return (
               <div
-                key={`group-${g.factory}`}
+                key={`group-${g.key}`}
                 className="pointer-events-none absolute left-0 top-0 transition-opacity duration-200"
                 style={{
                   transform: `translate(${g.x}px, ${g.y}px)`,
@@ -1299,7 +1337,8 @@ export default function FactorySpaceView() {
               >
                 <div
                   data-space-group={g.factory}
-                  title={isJa ? "ドラッグで工場ごと移動" : "Drag to move this whole factory"}
+                  data-space-group-ids={JSON.stringify(g.ids)}
+                  title={isJa ? "ドラッグでこの見出しの表を移動" : "Drag to move the tables under this title"}
                   className="pointer-events-auto absolute left-0 top-0 flex cursor-grab select-none flex-col justify-center gap-1.5 px-7 active:cursor-grabbing"
                   style={{ height: GROUP_HEAD + GROUP_PAD - 8 }}
                 >
