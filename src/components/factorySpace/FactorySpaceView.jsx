@@ -110,6 +110,10 @@ const TEXT = {
   leftTitle: ["Required for the whole week(s) minus made", "週全体の必要数 − 加工数"],
   upcoming: ["upcoming", "予定"],
   weekOf: ["Week", "週"],
+  monthOf: ["Month", "月"],
+  weeksOf: ["Weeks", "週"],
+  leftMonth: ["Left this month", "今月の残り"],
+  leftWeeks: ["Left in these weeks", "期間内の残り"],
   achieved: ["Achieved", "達成率"],
   unplanned: ["Made without a plan (not in Noda or the Excel)", "計画がない加工 (野田・Excelにない)"],
   planNotSynced: ["Excel plan not synced for", "Excel計画が未同期:"],
@@ -255,7 +259,18 @@ function cellNumber(text) {
   return Number.isFinite(n) ? n : null;
 }
 
-// Required vs made covers whole weeks, Monday to Sunday, around the selected range.
+// Required vs made: a month range (1st .. today or month end) covers the whole month;
+// anything else covers whole weeks, Monday to Sunday, around the selected range.
+function planRangeFor(from, to, today) {
+  const month = from.slice(0, 7);
+  const [y, m] = month.split("-").map(Number);
+  const last = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+  if (from.endsWith("-01") && from !== to && to.slice(0, 7) === month && (to === today || to === last)) {
+    return { from, to: last, kind: "month" };
+  }
+  const w = weekRange(from, to);
+  return { ...w, kind: datesBetween(w.from, w.to).length > 7 ? "weeks" : "week" };
+}
 function weekRange(from, to) {
   const d1 = new Date(`${from}T00:00:00`);
   d1.setDate(d1.getDate() - ((d1.getDay() + 6) % 7)); // back to Monday
@@ -288,7 +303,7 @@ function nodeWidth(node, daily, dayCount) {
 // Turn the API response into nodes, one per factory × process (+ one empty node
 // for a factory that made nothing in the range, so it stays on the map).
 // With per-day rows (byDay), each part row also gets row.days[date].
-function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan = null, planMade = null, planDays = [], today = "" } = {}) {
+function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan = null, planMade = null, planDays = [], planKind = "week", today = "" } = {}) {
   const byId = new Map();
   const ensure = (factory, process, kind) => {
     const id = `${factory}::${process}`;
@@ -364,7 +379,7 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan =
     }
   });
 
-  if (data) addPlanNodes(byId, planMade ?? data, plan, daily, { planDays, today });
+  if (data) addPlanNodes(byId, planMade ?? data, plan, daily, { planDays, planKind, today });
 
   const seen = new Set();
   const factories = [];
@@ -400,7 +415,7 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan =
 // Required vs made, one table per factory that has Excel plan rows in the range:
 // required = Excel product plan (生産 row), made = pressDB. Parts made without a
 // plan are kept apart (node.unplanned).
-function addPlanNodes(byId, data, plan, daily, { planDays, today }) {
+function addPlanNodes(byId, data, plan, daily, { planDays, planKind, today }) {
   if (!plan) return;
   // Made is grouped by the part's masterDB 工場 (the same factory as its requirement),
   // whichever factory actually pressed it; parts not in masterDB keep the press factory.
@@ -466,7 +481,7 @@ function addPlanNodes(byId, data, plan, daily, { planDays, today }) {
       (s, r) => ({ required: s.required + r.required, made: s.made + r.made, lacking: s.lacking + r.lacking, behind: s.behind + r.behind, due: s.due + r.due }),
       { required: 0, made: 0, lacking: 0, behind: 0, due: 0 }
     );
-    const node = { id: `${factory}::plan`, factory, process: "plan", kind: "plan", rows, unplanned, sum, daySum, planDays, today };
+    const node = { id: `${factory}::plan`, factory, process: "plan", kind: "plan", rows, unplanned, sum, daySum, planDays, planKind, today };
     node.width = nodeWidth(node, daily, planDays.length);
     byId.set(node.id, node);
   });
@@ -710,7 +725,7 @@ const SpaceNode = memo(function SpaceNode({
             <span className="text-[13px] font-bold" style={{ color: meta.accent }}>{isJa ? meta.ja : meta.en}</span>
             <span className="text-[10px] font-mono text-[var(--text-muted)]">
               {node.kind === "plan" && node.planDays?.length
-                ? `${L("weekOf")} ${node.planDays[0].slice(5).replace("-", "/")}–${node.planDays[node.planDays.length - 1].slice(5).replace("-", "/")}`
+                ? `${L(node.planKind === "month" ? "monthOf" : node.planKind === "weeks" ? "weeksOf" : "weekOf")} ${node.planDays[0].slice(5).replace("-", "/")}–${node.planDays[node.planDays.length - 1].slice(5).replace("-", "/")}`
                 : node.process}
             </span>
           </>
@@ -868,7 +883,7 @@ const SpaceNode = memo(function SpaceNode({
               <Stat label={L("required")} value={fmt(node.sum.required)} />
               <Stat label={L("made")} value={fmt(node.sum.made)} />
               <Stat label={L("behind")} value={fmt(node.sum.behind)} className={lackCls(node.sum.behind)} />
-              <Stat label={L("leftWeek")} value={fmt(node.sum.lacking)} className={node.sum.lacking > 0 ? "text-amber-600" : lackCls(0)} />
+              <Stat label={L(node.planKind === "month" ? "leftMonth" : node.planKind === "weeks" ? "leftWeeks" : "leftWeek")} value={fmt(node.sum.lacking)} className={node.sum.lacking > 0 ? "text-amber-600" : lackCls(0)} />
               <Stat
                 label={L("achieved")}
                 value={node.sum.required > 0 ? `${achieved.toFixed(0)}%` : "—"}
@@ -1349,7 +1364,7 @@ export default function FactorySpaceView() {
 
   // Required vs made: whole weeks (Mon-Sun) around the range, made up to today
   const today = todayStr();
-  const planRange = useMemo(() => weekRange(range.from, range.to), [range.from, range.to]);
+  const planRange = useMemo(() => planRangeFor(range.from, range.to, today), [range.from, range.to, today]);
   const planDays = useMemo(() => datesBetween(planRange.from, planRange.to), [planRange]);
   const planMadeTo = planRange.to > today ? today : planRange.to;
   // Excel product plan (required quantities); optional: on error there are no plan tables
@@ -1416,8 +1431,8 @@ export default function FactorySpaceView() {
   const dataHasDays = Boolean(result.data?.byDay);
   const daily = mode === "daily" && dailyRangeOk && dataHasDays && !loading;
   const { nodes: rawNodes, factories } = useMemo(
-    () => buildNodes(result.data, masterFactories, { daily, dayCount, plan: planMade ? plan : null, planMade, planDays, today }),
-    [result.data, masterFactories, daily, dayCount, plan, planMade, planDays, today]
+    () => buildNodes(result.data, masterFactories, { daily, dayCount, plan: planMade ? plan : null, planMade, planDays, planKind: planRange.kind, today }),
+    [result.data, masterFactories, daily, dayCount, plan, planMade, planDays, planRange.kind, today]
   );
   // table sizes the user set (width / height per mode, column widths); kept in this browser
   const [sizes, setSizes] = useState(() => readJson(SIZE_KEY, {}));

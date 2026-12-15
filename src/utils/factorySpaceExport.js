@@ -220,8 +220,8 @@ function planTable(n, daily) {
   const madeDays = (r) => days.map((d) => r.days?.[d]?.made || null);
   const unplannedDays = (r) => days.map((d) => r.days?.[d] || null);
   const head = daily
-    ? ["背番号", "品番", "出典", ...days.map((d) => `${dayHeader(d)} 必要`), "必要数", ...days.map((d) => `${dayHeader(d)} 加工`), "加工数", "遅れ", "今週残り"]
-    : ["背番号", "品番", "出典", "必要数", "加工数", "遅れ", "今週残り"];
+    ? ["背番号", "品番", "出典", ...days.map((d) => `${dayHeader(d)} 必要`), "必要数", ...days.map((d) => `${dayHeader(d)} 加工`), "加工数", "遅れ", "残り"]
+    : ["背番号", "品番", "出典", "必要数", "加工数", "遅れ", "残り"];
   const body = [
     ...n.rows.map((r) => [r.sebanggo, r.hinban, SOURCE_JA[r.source] ?? r.source, ...reqDays(r), r.required, ...madeDays(r), r.made, r.behind ?? 0, r.lacking]),
     ...(n.unplanned ?? []).map((r) => [r.sebanggo, r.hinban, NO_PLAN, ...days.map(() => null), 0, ...unplannedDays(r), r.total, 0, 0]),
@@ -238,11 +238,11 @@ function planTable(n, daily) {
 }
 function planSummaryText(n) {
   const achieved = n.sum.required > 0 ? `${Math.round((n.sum.made / n.sum.required) * 100)}%` : "—";
-  const week = n.planDays?.length ? `週 ${n.planDays[0]}〜${n.planDays[n.planDays.length - 1]} / ` : "";
-  return `${week}必要数 ${n.sum.required.toLocaleString()} / 加工数 ${n.sum.made.toLocaleString()} / 遅れ ${(n.sum.behind ?? 0).toLocaleString()} / 今週残り ${n.sum.lacking.toLocaleString()} / 達成率 ${achieved}`;
+  const week = n.planDays?.length ? `${n.planKind === "month" ? "月" : "週"} ${n.planDays[0]}〜${n.planDays[n.planDays.length - 1]} / ` : "";
+  return `${week}必要数 ${n.sum.required.toLocaleString()} / 加工数 ${n.sum.made.toLocaleString()} / 遅れ ${(n.sum.behind ?? 0).toLocaleString()} / 残り ${n.sum.lacking.toLocaleString()} / 達成率 ${achieved}`;
 }
 // Flat rows for CSV and the Excel 必要数vs加工数 sheet (one row per part, or per part per day).
-const PLAN_FLAT_HEADER = ["工場", "背番号", "品番", "出典", "必要数", "加工数", "遅れ", "今週残り"];
+const PLAN_FLAT_HEADER = ["工場", "背番号", "品番", "出典", "必要数", "加工数", "遅れ", "残り"];
 const PLAN_DAILY_FLAT_HEADER = ["工場", "日付", "背番号", "品番", "出典", "必要数", "加工数", "不足"];
 function planFlatRows(nodes, daily) {
   const out = [];
