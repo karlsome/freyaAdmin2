@@ -31,7 +31,7 @@ const SIZE_KEY = "freya.factorySpace.size.v1";
 const NODE_W = 400; // summary table width
 const DAY_W = 58; // one day column in daily mode
 const DAILY_BASE_W = 410; // daily table width without the day columns
-const MAX_DAILY_DAYS = 14;
+const MAX_DAILY_DAYS = 31; // a whole month
 const COL_GAP = 220; // between factories
 const PROC_GAP = 40; // between process tables of one factory
 const GROUP_PAD = 28; // space between a factory's title and its tables
@@ -89,7 +89,7 @@ const TEXT = {
   exportTable: ["Export this table", "この表をエクスポート"],
   summary: ["Summary", "集計"],
   daily: ["Daily", "日別"],
-  dailyDisabled: ["Daily columns: choose 2 to 14 days", "日別表示は 2〜14 日の期間で使えます"],
+  dailyDisabled: ["Daily columns: choose 2 to 31 days", "日別表示は 2〜31 日の期間で使えます"],
   dailyNeedsServer: ["Daily columns need the updated server", "日別表示にはサーバーの更新が必要です"],
   qty: ["Qty", "数量"],
   showInDays: ["Day cells show", "日別セルの表示"],
@@ -1316,7 +1316,7 @@ export default function FactorySpaceView() {
   const dayList = useMemo(() => datesBetween(range.from, range.to), [range.from, range.to]);
   const dayCount = dayList.length;
   const dailyRangeOk = dayCount >= 2 && dayCount <= MAX_DAILY_DAYS;
-  // Summary | Daily. Picking a range switches it automatically (2-14 days -> Daily); the
+  // Summary | Daily. Picking a range switches it automatically (2-31 days -> Daily); the
   // user can still flip it, and the choice for the current range is kept.
   const [mode, setMode] = useState(() => {
     const n = datesBetween(range.from, range.to).length;
