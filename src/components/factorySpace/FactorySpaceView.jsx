@@ -21,6 +21,10 @@ const METRIC_KEY = "freya.factorySpace.metric.v1";
 const MODE_KEY = "freya.factorySpace.mode.v1";
 // { preset: "today" | "last7" | "month" } (rolls with the date) or { from, to }
 const RANGE_KEY = "freya.factorySpace.range.v1";
+// { [tableId]: { summary: { w, h }, daily: { w, h }, cols: { [columnKey]: deltaPx } } }
+// w = table width before column changes, h = fixed height (rows scroll), cols = how much
+// each column was widened (+) or narrowed (-); "day" = every day column of the table.
+const SIZE_KEY = "freya.factorySpace.size.v1";
 
 const NODE_W = 400; // summary table width
 const DAY_W = 58; // one day column in daily mode
@@ -105,6 +109,14 @@ const TEXT = {
   syncFailed: ["Excel sync failed", "Excel同期失敗"],
   plans: ["plans", "件"],
   matchedWord: ["matched", "照合"],
+  sum2: ["Sum", "合計"],
+  count: ["Count", "個数"],
+  average: ["Average", "平均"],
+  copyHint: ["Cmd/Ctrl+C copies", "Cmd/Ctrl+Cでコピー"],
+  copied: ["Copied", "コピーしました"],
+  dragToMove: ["Drag here to move the table", "ここをドラッグして移動"],
+  resizeTable: ["Drag to resize the table", "ドラッグでサイズ変更"],
+  resizeCol: ["Drag to resize, double-click to fit", "ドラッグで幅変更・ダブルクリックで自動調整"],
   sourceNoda: ["Required from Noda (customer orders, by 納入指示日)", "必要数: 野田（客先注文・納入指示日）"],
   sourceExcel: ["Required from the Excel plan (生産 row)", "必要数: Excel計画（生産）"],
   exportNoteSelected: ["Selected tables only ({n})", "選択中の表のみ ({n} 件)"],
@@ -203,6 +215,31 @@ function estimateHeight(node) {
   if (node.kind === "empty") return 90;
   if (node.kind === "plan") return 200 + node.rows.length * ROW_H;
   return 140 + node.rows.length * ROW_H;
+}
+
+// Column sizing: the key a column's width is saved under (all day columns share one).
+const DAY_COL_KEY = "day";
+const MIN_COL_W = 28;
+const MIN_FLEX_W = 56; // 品番 column
+function colSizeKey(c) {
+  return /^(day|req|made):/.test(c.sortKey || "") ? DAY_COL_KEY : c.sortKey;
+}
+// Total width the column changes add to a table.
+function colDeltaSum(node, cols, daily, dayCount) {
+  let sum = 0;
+  Object.entries(cols || {}).forEach(([k, d]) => {
+    if (k === DAY_COL_KEY) {
+      if (daily) sum += d * (node.kind === "plan" ? 2 : 1) * dayCount;
+    } else sum += d;
+  });
+  return sum;
+}
+// Number in a cell's text ("1,234", "2.81%"), or null.
+function cellNumber(text) {
+  const t = String(text ?? "").trim();
+  if (!/^-?[\d,]+(\.\d+)?%?$/.test(t)) return null;
+  const n = Number(t.replace(/[,%]/g, ""));
+  return Number.isFinite(n) ? n : null;
 }
 
 // All dates from..to (inclusive), YYYY-MM-DD.
@@ -561,6 +598,7 @@ function findMatches(nodes, query) {
 const SpaceNode = memo(function SpaceNode({
   node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort,
   onExportNode, exportBusy, dayList, emptyDays, metric = "qty", onMetric, onOpenDay, unsyncedDays,
+  cellSel, copyRef,
 }) {
   const ref = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -595,6 +633,8 @@ const SpaceNode = memo(function SpaceNode({
       ? rateClass(rateOf(node.daySum[date].ng, node.daySum[date].total))
       : "",
   }));
+  const fixedH = node.fixedH ?? null;
+  const tableProps = { cols: node.cols, fixedH: Boolean(fixedH), cellSel, copyRef, isJa };
   const metricOptions = psa
     ? [["qty", "m"], ["rolls", L("rolls")]]
     : [["qty", L("qty")], ["ng", "NG"], ["rate", L("rate")]];
@@ -612,17 +652,21 @@ const SpaceNode = memo(function SpaceNode({
     <div
       ref={ref}
       data-space-node={node.id}
-      className={`absolute left-0 top-0 rounded-[8px] border bg-[var(--surface)] shadow-sm select-none transition-[opacity,box-shadow] duration-200 ${
+      className={`group/node absolute left-0 top-0 rounded-[8px] border bg-[var(--surface)] shadow-sm select-none transition-[opacity,box-shadow] duration-200 ${fixedH ? "flex flex-col" : ""} ${
         selected
           ? "border-blue-500 ring-[3px] ring-blue-500/40"
           : highlighted
             ? "border-amber-500 ring-2 ring-amber-400/50"
             : "border-[var(--border)] hover:border-[var(--border-strong)]"
       }`}
-      style={{ transform: `translate(${x}px, ${y}px)`, width: node.width, zIndex: menuOpen ? 100000 : z, opacity: dimmed ? 0.28 : 1 }}
+      style={{ transform: `translate(${x}px, ${y}px)`, width: node.width, height: fixedH ?? undefined, zIndex: menuOpen ? 100000 : z, opacity: dimmed ? 0.28 : 1 }}
     >
-      {/* header */}
-      <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 border-b border-[var(--border)]">
+      {/* header = the drag handle */}
+      <div
+        data-node-head
+        title={L("dragToMove")}
+        className="flex flex-shrink-0 cursor-grab items-center gap-2 rounded-t-[8px] px-3 pt-2.5 pb-2 border-b border-[var(--border)] active:cursor-grabbing"
+      >
         <span className="h-2.5 w-2.5 rounded-full flex-shrink-0" style={{ background: color }} />
         <span className="text-[11px] font-bold text-[var(--text-primary)]">{node.factory}</span>
         {node.process && (
@@ -659,7 +703,7 @@ const SpaceNode = memo(function SpaceNode({
             <span className={`${daily && node.kind !== "plan" ? "" : "ml-auto "}text-[10px] font-mono text-[var(--text-muted)]`}>
               {node.rows.length} {L("parts")}
             </span>
-            {node.kind !== "plan" && <NodeExportMenu
+            {<NodeExportMenu
               open={menuOpen}
               setOpen={setMenuOpen}
               busy={exportBusy}
@@ -676,7 +720,7 @@ const SpaceNode = memo(function SpaceNode({
 
       {node.kind === "table" && (
         <>
-          <div className="grid grid-cols-3 gap-2 mx-3 my-2.5 p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)]">
+          <div className="grid flex-shrink-0 grid-cols-3 gap-2 mx-3 my-2.5 p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)]">
             <Stat label={L("total")} value={fmt(node.sum.total)} />
             <Stat label={L("ng")} value={fmt(node.sum.ng)} />
             <Stat
@@ -706,6 +750,7 @@ const SpaceNode = memo(function SpaceNode({
             sort={fullSort}
             onSort={(key, numeric) => onSort(node.id, key, numeric)}
             activeRowKey={activeRowKey}
+            {...tableProps}
           />
         </>
       )}
@@ -741,6 +786,7 @@ const SpaceNode = memo(function SpaceNode({
             sortKey: "sebanggo",
             width: 104,
             title: (r) => (r.source === "noda" ? L("sourceNoda") : L("sourceExcel")),
+            text: (r) => r.sebanggo || "",
             cell: (r) => (
               <span className="inline-flex items-center gap-1">
                 {r.sebanggo || "—"}
@@ -773,7 +819,7 @@ const SpaceNode = memo(function SpaceNode({
         const achieved = node.sum.required > 0 ? Math.min(999, (node.sum.made / node.sum.required) * 100) : 0;
         return (
           <>
-            <div className="grid grid-cols-4 gap-2 mx-3 my-2.5 p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)]">
+            <div className="grid flex-shrink-0 grid-cols-4 gap-2 mx-3 my-2.5 p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)]">
               <Stat label={L("required")} value={fmt(node.sum.required)} />
               <Stat label={L("made")} value={fmt(node.sum.made)} />
               <Stat label={L("lacking")} value={fmt(node.sum.lacking)} className={lackCls(node.sum.lacking)} />
@@ -791,9 +837,10 @@ const SpaceNode = memo(function SpaceNode({
               sort={sort}
               onSort={(key, numeric) => onSort(node.id, key, numeric)}
               activeRowKey={activeRowKey}
+              {...tableProps}
             />
             {node.unplanned.length > 0 && (
-              <div className="mx-3 mb-3 rounded-[6px] border border-[var(--border)]">
+              <div className={`mx-3 mb-3 flex-shrink-0 rounded-[6px] border border-[var(--border)] ${fixedH ? "max-h-[45%] overflow-auto overscroll-contain" : ""}`} data-space-scroll={fixedH ? "" : undefined}>
                 <button
                   type="button"
                   data-no-drag
@@ -826,7 +873,7 @@ const SpaceNode = memo(function SpaceNode({
 
       {node.kind === "psa" && (
         <>
-          <div className="grid grid-cols-3 gap-2 mx-3 my-2.5 p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)]">
+          <div className="grid flex-shrink-0 grid-cols-3 gap-2 mx-3 my-2.5 p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)]">
             <Stat label={L("rolls")} value={fmt(node.sum.rolls)} />
             <Stat label={L("completed")} value={`${fmt(node.sum.completed)} / ${fmt(node.sum.rolls)}`} />
             <Stat label={L("meters")} value={`${fmt(node.sum.meters)} m`} />
@@ -852,7 +899,35 @@ const SpaceNode = memo(function SpaceNode({
             sort={fullSort}
             onSort={(key, numeric) => onSort(node.id, key, numeric)}
             activeRowKey={activeRowKey}
+            {...tableProps}
           />
+        </>
+      )}
+
+      {node.kind !== "empty" && (
+        <>
+          <div
+            data-node-resize="x"
+            title={L("resizeTable")}
+            className="absolute top-2 bottom-4 cursor-ew-resize"
+            style={{ right: "calc(-5px * var(--inv, 1))", width: "calc(10px * var(--inv, 1))" }}
+          />
+          <div
+            data-node-resize="y"
+            title={L("resizeTable")}
+            className="absolute left-2 right-4 cursor-ns-resize"
+            style={{ bottom: "calc(-5px * var(--inv, 1))", height: "calc(10px * var(--inv, 1))" }}
+          />
+          <div
+            data-node-resize="xy"
+            title={L("resizeTable")}
+            className="absolute flex items-end justify-end cursor-nwse-resize"
+            style={{ right: "calc(-6px * var(--inv, 1))", bottom: "calc(-6px * var(--inv, 1))", width: "calc(18px * var(--inv, 1))", height: "calc(18px * var(--inv, 1))" }}
+          >
+            <svg viewBox="0 0 10 10" className="pointer-events-none mb-[6px] mr-[6px] h-2.5 w-2.5 text-[var(--text-muted)] opacity-0 transition-opacity group-hover/node:opacity-70">
+              <path d="M9 3 3 9M9 6 6 9" stroke="currentColor" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+            </svg>
+          </div>
         </>
       )}
     </div>
@@ -917,11 +992,13 @@ function NodeExportMenu({ open, setOpen, busy, title, onExport }) {
   );
 }
 
-function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey, sort, onSort }) {
+function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey, sort, onSort, cols, fixedH, cellSel, copyRef, isJa }) {
   const rows = useMemo(() => sortRows(rawRows, sort), [rawRows, sort]);
+  const L = (k) => TEXT[k][isJa ? 1 : 0];
+  const colW = (c) => (c.width != null ? Math.max(MIN_COL_W, c.width + (cols?.[colSizeKey(c)] ?? 0)) : undefined);
   const colgroup = (
     <colgroup>
-      {columns.map((c, i) => <col key={i} style={c.width ? { width: c.width } : undefined} />)}
+      {columns.map((c, i) => <col key={i} style={c.width != null ? { width: colW(c) } : undefined} />)}
     </colgroup>
   );
   const pad = (i) => `${i === 0 ? "pl-3" : "pl-1.5"} ${i === columns.length - 1 ? "pr-3" : "pr-1.5"}`;
@@ -930,12 +1007,84 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
     `${c.dim ? "bg-[var(--surface-subtle)]" : ""} ${i > 0 ? "border-l" : ""} ${
       c.sepLeft ? "border-l-[color:var(--border-strong,var(--border))]" : "border-l-[color:var(--border)]"
     }`;
+  const textOf = (c, r) => {
+    if (c.text) return String(c.text(r) ?? "");
+    const v = c.cell(r);
+    return typeof v === "string" || typeof v === "number" ? String(v) : "";
+  };
+
+  // cell selection (rows in the order shown)
+  const sel = cellSel
+    ? {
+        r1: Math.min(cellSel.a.r, cellSel.b.r),
+        r2: Math.min(rows.length - 1, Math.max(cellSel.a.r, cellSel.b.r)),
+        c1: Math.min(cellSel.a.c, cellSel.b.c),
+        c2: Math.min(columns.length - 1, Math.max(cellSel.a.c, cellSel.b.c)),
+      }
+    : null;
+  const inSel = (ri, ci) => sel && ri >= sel.r1 && ri <= sel.r2 && ci >= sel.c1 && ci <= sel.c2;
+  const selInfo = useMemo(() => {
+    if (!sel || sel.r2 < sel.r1) return null;
+    const lines = [];
+    let sum = 0;
+    let count = 0;
+    let numbers = 0;
+    for (let ri = sel.r1; ri <= sel.r2; ri += 1) {
+      const line = [];
+      for (let ci = sel.c1; ci <= sel.c2; ci += 1) {
+        const t = textOf(columns[ci], rows[ri]);
+        const n = cellNumber(t);
+        if (t !== "") count += 1;
+        if (n != null) {
+          numbers += 1;
+          sum += n;
+        }
+        // numbers without thousands commas so Excel reads them as numbers
+        line.push(n != null && !t.endsWith("%") ? String(n) : t.replace(/[\t\n]/g, " "));
+      }
+      lines.push(line.join("\t"));
+    }
+    return { text: lines.join("\n"), sum, count, numbers, cells: (sel.r2 - sel.r1 + 1) * (sel.c2 - sel.c1 + 1) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel?.r1, sel?.r2, sel?.c1, sel?.c2, rows, columns]);
+  useLayoutEffect(() => {
+    if (!copyRef || !selInfo) return undefined;
+    const entry = { text: selInfo.text };
+    copyRef.current = entry;
+    return () => {
+      if (copyRef.current === entry) copyRef.current = null;
+    };
+  }, [copyRef, selInfo]);
+
+  const sumTable = (
+    <table className="w-full flex-shrink-0 table-fixed text-[11px] font-mono border-t-2 border-[color:var(--border-strong,var(--border))]">
+      {colgroup}
+      <tbody>
+        <tr className="font-bold text-[var(--text-primary)]" style={{ height: ROW_H + 2 }}>
+          {sumCells.map((cell, i) => {
+            const first = sumCells.slice(0, i).reduce((n, c) => n + (c.span ?? 1), 0);
+            const last = first + (cell.span ?? 1) === columns.length;
+            return (
+              <td
+                key={i}
+                colSpan={cell.span}
+                className={`truncate ${first === 0 ? "pl-3 text-left" : "pl-1.5 text-right"} ${last ? "pr-3" : "pr-1.5"} ${colCls(columns[first] ?? {}, first)} ${cell.cls ?? ""}`}
+              >
+                {cell.value}
+              </td>
+            );
+          })}
+        </tr>
+      </tbody>
+    </table>
+  );
+
   return (
-    <div className="mb-2">
-      <div>
+    <div className={fixedH ? "mb-2 flex min-h-0 flex-1 flex-col" : "mb-2"}>
+      <div data-space-scroll="" className={fixedH ? "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" : ""}>
         <table className="w-full table-fixed text-[11px] font-mono">
           {colgroup}
-          <thead>
+          <thead className={fixedH ? "sticky top-0 z-[2] bg-[var(--surface)]" : ""}>
             {columns.some((c) => c.group) && (
               <tr className="text-[9px] font-bold tracking-wider" style={{ height: 20 }}>
                 {columns.reduce((cells, c, i) => {
@@ -958,12 +1107,17 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
               {columns.map((c, i) => {
                 const active = sort?.key === c.sortKey;
                 return (
-                  <th key={i} className={`font-semibold border-b border-b-[color:var(--border-strong,var(--border))] ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c, i)}`}>
+                  <th
+                    key={i}
+                    data-ci={i}
+                    data-flex-col={c.width == null ? "" : undefined}
+                    className={`relative font-semibold border-b border-b-[color:var(--border-strong,var(--border))] ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c, i)}`}
+                  >
                     <button
                       type="button"
                       data-no-drag
                       onClick={() => onSort(c.sortKey, c.numeric)}
-                      className={`inline-flex items-center gap-0.5 uppercase tracking-wider cursor-pointer hover:text-[var(--text-primary)] ${
+                      className={`inline-flex max-w-full items-center gap-0.5 overflow-hidden uppercase tracking-wider cursor-pointer hover:text-[var(--text-primary)] ${
                         active ? "text-[var(--text-primary)]" : ""
                       } ${c.right ? "flex-row-reverse" : ""}`}
                     >
@@ -972,7 +1126,7 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                           <span>{c.label}</span>
                           <span className="text-[8px] normal-case tracking-normal opacity-80">{c.sub}</span>
                         </span>
-                      ) : c.label}
+                      ) : <span className="truncate">{c.label}</span>}
                       <span
                         className={`material-symbols-outlined ${active ? "" : "opacity-0"}`}
                         style={{ fontSize: 11 }}
@@ -980,13 +1134,23 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                         {active && sort.dir === "asc" ? "arrow_upward" : "arrow_downward"}
                       </span>
                     </button>
+                    {i < columns.length - 1 && (
+                      <div
+                        data-col-resize={c.width == null ? "" : colSizeKey(c)}
+                        data-col-index={i}
+                        data-col-w0={c.width ?? ""}
+                        title={L("resizeCol")}
+                        className="absolute top-0 bottom-0 z-[3] cursor-col-resize hover:bg-blue-500/40"
+                        style={{ right: "calc(-3px * var(--inv, 1))", width: "calc(6px * var(--inv, 1))" }}
+                      />
+                    )}
                   </th>
                 );
               })}
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
+            {rows.map((r, ri) => (
               <tr
                 key={r.key}
                 data-space-row={r.key}
@@ -996,8 +1160,12 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                 {columns.map((c, i) => (
                   <td
                     key={i}
+                    data-r={ri}
+                    data-c={i}
                     title={c.title ? c.title(r) : undefined}
-                    className={`truncate border-b border-b-[color:var(--border)] ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c, i)} ${c.cls ? c.cls(r) : ""}`}
+                    className={`truncate cursor-cell border-b border-b-[color:var(--border)] ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c, i)} ${c.cls ? c.cls(r) : ""} ${
+                      inSel(ri, i) ? "!bg-blue-500/20" : ""
+                    }`}
                   >
                     {(() => {
                       const click = c.onCell?.(r);
@@ -1005,7 +1173,6 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                       return (
                         <button
                           type="button"
-                          data-no-drag
                           title={c.cellTitle}
                           onClick={click}
                           className="w-full cursor-pointer rounded-[3px] text-right underline-offset-2 hover:bg-blue-500/10 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-500"
@@ -1021,26 +1188,19 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
           </tbody>
         </table>
       </div>
-      <table className="w-full table-fixed text-[11px] font-mono border-t-2 border-[color:var(--border-strong,var(--border))]">
-        {colgroup}
-        <tbody>
-          <tr className="font-bold text-[var(--text-primary)]" style={{ height: ROW_H + 2 }}>
-            {sumCells.map((cell, i) => {
-                const first = sumCells.slice(0, i).reduce((n, c) => n + (c.span ?? 1), 0);
-                const last = first + (cell.span ?? 1) === columns.length;
-                return (
-                  <td
-                    key={i}
-                    colSpan={cell.span}
-                    className={`truncate ${first === 0 ? "pl-3 text-left" : "pl-1.5 text-right"} ${last ? "pr-3" : "pr-1.5"} ${colCls(columns[first] ?? {}, first)} ${cell.cls ?? ""}`}
-                  >
-                    {cell.value}
-                  </td>
-                );
-              })}
-          </tr>
-        </tbody>
-      </table>
+      {sumTable}
+      {selInfo && selInfo.cells > 0 && (
+        <div className="mx-3 mt-1.5 flex flex-shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 rounded-[5px] bg-blue-500/10 px-2 py-1 text-[10px] font-mono text-[var(--text-primary)]">
+          {selInfo.numbers > 0 && (
+            <>
+              <span>{L("sum2")} <b>{fmt(Math.round(selInfo.sum * 100) / 100)}</b></span>
+              <span>{L("average")} <b>{fmt(Math.round((selInfo.sum / selInfo.numbers) * 100) / 100)}</b></span>
+            </>
+          )}
+          <span>{L("count")} <b>{fmt(selInfo.count)}</b></span>
+          <span className="ml-auto text-[var(--text-muted)]">{L("copyHint")}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -1186,10 +1346,29 @@ export default function FactorySpaceView() {
   // the loaded data has per-day rows (an older server won't send dates)
   const dataHasDays = Boolean(result.data?.byDay);
   const daily = mode === "daily" && dailyRangeOk && dataHasDays && !loading;
-  const { nodes, factories } = useMemo(
+  const { nodes: rawNodes, factories } = useMemo(
     () => buildNodes(result.data, masterFactories, { daily, dayCount, plan }),
     [result.data, masterFactories, daily, dayCount, plan]
   );
+  // table sizes the user set (width / height per mode, column widths); kept in this browser
+  const [sizes, setSizes] = useState(() => readJson(SIZE_KEY, {}));
+  const sizeMode = daily ? "daily" : "summary";
+  const nodes = useMemo(
+    () => rawNodes.map((n) => {
+      const sz = sizes[n.id];
+      if (!sz || n.kind === "empty") return n;
+      const m = sz[sizeMode] || {};
+      const hasCols = sz.cols && Object.keys(sz.cols).length > 0;
+      if (m.w == null && m.h == null && !hasCols) return n;
+      const width = Math.round((m.w ?? n.width) + colDeltaSum(n, sz.cols, daily, dayCount));
+      return { ...n, defaultWidth: n.width, width, fixedH: m.h ?? null, cols: sz.cols };
+    }),
+    [rawNodes, sizes, sizeMode, daily, dayCount]
+  );
+  useEffect(() => {
+    const t = setTimeout(() => writeJson(SIZE_KEY, sizes), 300);
+    return () => clearTimeout(t);
+  }, [sizes]);
   // dates with no production anywhere -> greyed columns
   const emptyDays = useMemo(() => {
     const used = new Set();
@@ -1251,9 +1430,12 @@ export default function FactorySpaceView() {
     heightsRef.current[id] = h;
     setHeights((prev) => (prev[id] === h ? prev : { ...prev, [id]: h }));
   }, []);
+  // cells selected inside one table: { nodeId, a: { r, c }, b: { r, c }, key }
+  const [cellSelRaw, setCellSel] = useState(null);
   // per-table sort: { [tableId]: { key, dir } }, kept in this browser
   const [sorts, setSorts] = useState(() => readJson(SORT_KEY, {}));
   const onSort = useCallback((nodeId, key, numeric) => {
+    setCellSel(null); // row order changes
     setSorts((prev) => {
       const cur = prev[nodeId];
       const firstDir = numeric ? "desc" : "asc";
@@ -1354,6 +1536,11 @@ export default function FactorySpaceView() {
     const el = containerRef.current;
     if (!el) return undefined;
     const onWheel = (e) => {
+      // over a table with hidden rows the wheel scrolls it (Cmd/Ctrl + wheel still zooms)
+      if (!e.ctrlKey && !e.metaKey) {
+        const sc = e.target.closest?.("[data-space-scroll]");
+        if (sc && sc.scrollHeight > sc.clientHeight + 1) return;
+      }
       e.preventDefault();
       clearTimeout(animTimer.current);
       setAnimating(false);
@@ -1396,6 +1583,33 @@ export default function FactorySpaceView() {
   const [panning, setPanning] = useState(false);
   const [marquee, setMarquee] = useState(null); // screen rect inside the canvas
   const DRAG_THRESHOLD = 4;
+  // cells selected inside one table: see cellSelRaw (declared with the layout state)
+  const selKey = `${rangeKey}|${sizeMode}`;
+  const cellSel = cellSelRaw?.key === selKey ? cellSelRaw : null; // a reload drops it
+  const cellSelRef = useRef(cellSel);
+  useLayoutEffect(() => {
+    cellSelRef.current = cellSel;
+  }, [cellSel]);
+  const copyRef = useRef(null); // { text } of the selected cells, set by the table
+  const suppressClick = useRef(false);
+  const lastHandleDown = useRef({ key: null, t: 0 });
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return undefined;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const sizesRef = useRef(sizes);
+  useLayoutEffect(() => {
+    sizesRef.current = sizes;
+  }, [sizes]);
+  const setNodeSize = useCallback((id, patch) => {
+    setSizes((prev) => {
+      const cur = prev[id] || {};
+      const next = { ...cur, ...patch(cur) };
+      return { ...prev, [id]: next };
+    });
+  }, []);
 
   const bringToFront = (ids) => {
     zCounter.current += 1;
@@ -1418,16 +1632,114 @@ export default function FactorySpaceView() {
     const isMiddle = e.button === 1;
     const isLeft = e.button === 0;
     if (!isMiddle && !isLeft) return;
+    const capture = () => {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // capture is a nicety (keeps the drag when the cursor leaves the canvas)
+      }
+    };
+
+    // table / column resize handles
+    if (isLeft && !spaceHeld.current) {
+      const colEl = e.target.closest("[data-col-resize]");
+      const resEl = colEl ? null : e.target.closest("[data-node-resize]");
+      const handleNode = (colEl || resEl)?.closest("[data-space-node]");
+      if (handleNode) {
+        e.preventDefault();
+        const id = handleNode.getAttribute("data-space-node");
+        const node = nodesRef.current.find((n) => n.id === id);
+        if (!node) return;
+        const flexTh = handleNode.querySelector("th[data-flex-col]");
+        const flexPx = flexTh ? flexTh.offsetWidth : MIN_FLEX_W;
+        const scrollEl = handleNode.querySelector("[data-space-scroll]");
+        const boxH = handleNode.offsetHeight;
+        const natural = scrollEl ? boxH - scrollEl.clientHeight + scrollEl.scrollHeight : boxH;
+        const minH = scrollEl ? boxH - scrollEl.clientHeight + HEADER_H + 20 + ROW_H * 2 : boxH;
+        const base = {
+          id,
+          sx: e.clientX,
+          sy: e.clientY,
+          w0: node.width,
+          h0: boxH,
+          minW: node.width - Math.max(0, flexPx - MIN_FLEX_W),
+          natural,
+          minH: Math.min(minH, natural),
+          colDelta: colDeltaSum(node, sizesRef.current[id]?.cols, daily, dayCount),
+        };
+        // double-click a column edge: fit the column to its widest value
+        const handleKey = colEl ? `${id}|${colEl.getAttribute("data-col-index")}` : null;
+        const now = Date.now();
+        if (handleKey && lastHandleDown.current.key === handleKey && now - lastHandleDown.current.t < 350) {
+          lastHandleDown.current = { key: null, t: 0 };
+          const ci = colEl.getAttribute("data-col-index");
+          let fit = 0;
+          handleNode.querySelectorAll(`td[data-c="${ci}"]`).forEach((td) => { fit = Math.max(fit, td.scrollWidth); });
+          const th = handleNode.querySelector(`th[data-ci="${ci}"]`);
+          const btn = th?.querySelector("button");
+          if (th && btn) fit = Math.max(fit, btn.scrollWidth + (th.offsetWidth - th.clientWidth) + 14);
+          fit = Math.ceil(fit + 4);
+          const key = colEl.getAttribute("data-col-resize");
+          if (key) {
+            const w0 = Number(colEl.getAttribute("data-col-w0")) || 0;
+            setNodeSize(id, (cur) => ({ cols: { ...cur.cols, [key]: Math.max(MIN_COL_W, fit) - w0 } }));
+          } else {
+            const w = Math.max(base.minW, base.w0 + (Math.max(MIN_FLEX_W, fit) - flexPx));
+            setNodeSize(id, (cur) => ({ [sizeMode]: { ...cur[sizeMode], w: Math.round(w - base.colDelta) } }));
+          }
+          return;
+        }
+        if (handleKey) lastHandleDown.current = { key: handleKey, t: now };
+        capture();
+        const colKey = colEl?.getAttribute("data-col-resize");
+        if (colEl && colKey) {
+          drag.current = {
+            ...base,
+            type: "col",
+            key: colKey,
+            cw0: Number(colEl.getAttribute("data-col-w0")) || 0,
+            start: sizesRef.current[id]?.cols?.[colKey] ?? 0,
+          };
+        } else {
+          const axis = colEl ? "x" : resEl.getAttribute("data-node-resize"); // 品番 edge = table width
+          drag.current = { ...base, type: "resize", axis };
+        }
+        return;
+      }
+    }
+
     // header sort buttons etc.: a plain click, no select / drag
     if (isLeft && !spaceHeld.current && e.target.closest("[data-no-drag]")) return;
     e.preventDefault(); // no text selection, no middle-click autoscroll
     clearTimeout(animTimer.current);
     setAnimating(false);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // capture is a nicety (keeps the drag when the cursor leaves the canvas)
+
+    const bodyNode = isLeft && !spaceHeld.current ? e.target.closest("[data-space-node]") : null;
+    if (bodyNode && !e.target.closest("[data-node-head]")) {
+      // table body: select the table (no move); on a cell, start selecting cells.
+      // No pointer capture here, so a click on a number still opens its records.
+      const id = bodyNode.getAttribute("data-space-node");
+      const current = selectedRef.current;
+      let next = current;
+      if (e.metaKey || e.ctrlKey) next = current.has(id) ? new Set([...current].filter((x) => x !== id)) : new Set([...current, id]);
+      else if (!current.has(id) || (!e.shiftKey && current.size > 1)) next = new Set([id]);
+      if (next !== current) {
+        selectedRef.current = next;
+        setSelectedIds(next);
+      }
+      const td = e.target.closest("td[data-c]");
+      if (td && td.closest("[data-space-node]") === bodyNode && td.closest("[data-space-scroll]")) {
+        const cell = { r: Number(td.getAttribute("data-r")), c: Number(td.getAttribute("data-c")) };
+        const prev = cellSelRef.current;
+        const anchor = e.shiftKey && prev?.nodeId === id ? prev.a : cell;
+        setCellSel({ nodeId: id, a: anchor, b: cell, key: selKey });
+        drag.current = { type: "cells", nodeId: id, anchor, sx: e.clientX, sy: e.clientY, moved: false };
+      } else {
+        drag.current = null;
+      }
+      return;
     }
+    capture();
 
     if (isMiddle || spaceHeld.current) {
       drag.current = { type: "pan", sx: e.clientX, sy: e.clientY, ox: viewRef.current.x, oy: viewRef.current.y };
@@ -1497,7 +1809,35 @@ export default function FactorySpaceView() {
       setView((v) => ({ ...v, x: d.ox + dx, y: d.oy + dy }));
       return;
     }
+    if (d.type === "col") {
+      const s = viewRef.current.scale;
+      const delta = Math.max(MIN_COL_W - d.cw0, Math.round(d.start + dx / s));
+      setNodeSize(d.id, (cur) => ({ cols: { ...cur.cols, [d.key]: delta } }));
+      return;
+    }
+    if (d.type === "resize") {
+      const s = viewRef.current.scale;
+      setNodeSize(d.id, (cur) => {
+        const m = { ...cur[sizeMode] };
+        if (d.axis.includes("x")) m.w = Math.round(Math.max(d.minW, d.w0 + dx / s) - d.colDelta);
+        if (d.axis.includes("y")) {
+          const h = Math.round(Math.max(d.minH, d.h0 + dy / s));
+          m.h = h >= d.natural - 1 ? null : h; // as tall as the rows: back to auto
+        }
+        return { [sizeMode]: m };
+      });
+      return;
+    }
     if (!d.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+
+    if (d.type === "cells") {
+      d.moved = true;
+      const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest?.("td[data-c]");
+      if (!hit || hit.closest("[data-space-node]")?.getAttribute("data-space-node") !== d.nodeId || !hit.closest("[data-space-scroll]")) return;
+      const b = { r: Number(hit.getAttribute("data-r")), c: Number(hit.getAttribute("data-c")) };
+      setCellSel((prev) => (prev && prev.b.r === b.r && prev.b.c === b.c && prev.nodeId === d.nodeId ? prev : { nodeId: d.nodeId, a: d.anchor, b, key: selKey }));
+      return;
+    }
 
     if (d.type === "move") {
       if (!d.moved) {
@@ -1550,6 +1890,10 @@ export default function FactorySpaceView() {
     setPanning(false);
     setMarquee(null);
     if (!d) return;
+    if (d.type === "cells" && d.moved) {
+      suppressClick.current = true; // a drag that ends on a number must not open it
+      setTimeout(() => { suppressClick.current = false; }, 0);
+    }
     if (d.type === "move" && d.moved) {
       // where the tables were dropped stays put, but from now on it is measured
       // from the flow spot of the rows they landed in
@@ -1628,6 +1972,15 @@ export default function FactorySpaceView() {
         }
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c" && cellSelRef.current && copyRef.current?.text) {
+        e.preventDefault();
+        navigator.clipboard?.writeText(copyRef.current.text).then(() => setCopied(true)).catch(() => {});
+        return;
+      }
+      if (e.key === "Escape" && cellSelRef.current) {
+        setCellSel(null);
+        return;
+      }
       if (e.key === "Escape" && selectedRef.current.size) {
         clearSelection();
         return;
@@ -1675,12 +2028,18 @@ export default function FactorySpaceView() {
       ids.forEach((id) => delete next[id]);
       return next;
     });
+    setSizes((prev) => {
+      const next = { ...prev };
+      ids.forEach((id) => delete next[id]);
+      return next;
+    });
     requestAnimationFrame(() => requestAnimationFrame(() => fitBounds(ids, { maxScale: FOCUS_SCALE })));
   };
 
   const resetLayout = () => {
     if (!window.confirm(L("resetConfirm"))) return;
     setSaved({});
+    setSizes({});
     setZOrder({});
     requestAnimationFrame(() => requestAnimationFrame(fitAll));
   };
@@ -1706,6 +2065,10 @@ export default function FactorySpaceView() {
       (r) => r.getAttribute("data-space-row") === m.rowKey
     );
     let rowY = p.y + 20;
+    const sc = rowEl?.closest("[data-space-scroll]");
+    if (sc && sc.scrollHeight > sc.clientHeight) {
+      sc.scrollTop = Math.max(0, rowEl.offsetTop - sc.clientHeight / 2);
+    }
     if (nodeEl && rowEl) {
       const nr = nodeEl.getBoundingClientRect();
       const rr = rowEl.getBoundingClientRect();
@@ -2060,6 +2423,12 @@ export default function FactorySpaceView() {
         onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onClickCapture={(e) => {
+          if (!suppressClick.current) return;
+          suppressClick.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
         onPointerCancel={onPointerUp}
         className={`relative flex-1 min-h-[420px] overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface-subtle)] touch-none ${panning ? "cursor-grabbing [&_*]:!cursor-grabbing" : spaceDown ? "cursor-grab [&_*]:!cursor-grab" : "cursor-default"}`}
         style={{
@@ -2073,6 +2442,7 @@ export default function FactorySpaceView() {
           className="absolute left-0 top-0 origin-top-left"
           style={{
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+            "--inv": 1 / view.scale, // handles keep a usable size when zoomed out
             transition: animating ? `transform ${ANIM_MS}ms cubic-bezier(.2,.8,.2,1)` : "none",
           }}
         >
@@ -2155,6 +2525,8 @@ export default function FactorySpaceView() {
                 onMetric={onMetric}
                 onOpenDay={onOpenDay}
                 unsyncedDays={daily ? unsyncedDays : null}
+                cellSel={cellSel?.nodeId === n.id ? cellSel : null}
+                copyRef={copyRef}
               />
             );
           })}
@@ -2205,6 +2577,11 @@ export default function FactorySpaceView() {
         {exportError && (
           <div className="absolute left-1/2 top-12 z-20 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-[var(--status-danger)] shadow-sm">
             {L("exportFailed")} ({exportError})
+          </div>
+        )}
+        {copied && (
+          <div className="absolute left-1/2 bottom-6 z-20 -translate-x-1/2 rounded-full border border-blue-400 bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-blue-700 shadow-sm dark:text-blue-300">
+            {L("copied")}
           </div>
         )}
         {(excelSync.busy || excelSync.msg) && (

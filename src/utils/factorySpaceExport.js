@@ -206,6 +206,67 @@ function dailyFlatRows(nodes, dayList) {
   return out;
 }
 
+// ─── Required vs made (plan tables) ──────────────────────────────────────────
+function planNodes(nodes) {
+  return nodes.filter((n) => n.kind === "plan");
+}
+const SOURCE_JA = { noda: "野田", excel: "Excel" };
+const NO_PLAN = "計画なし";
+// Rows: planned parts, then parts made without a plan (source 計画なし).
+function planTable(n, daily) {
+  const days = daily?.dayList ?? [];
+  const reqDays = (r) => days.map((d) => r.days?.[d]?.req || null);
+  const madeDays = (r) => days.map((d) => r.days?.[d]?.made || null);
+  const unplannedDays = (r) => days.map((d) => r.days?.[d] || null);
+  const head = daily
+    ? ["背番号", "品番", "出典", ...days.map((d) => `${dayHeader(d)} 必要`), "必要数", ...days.map((d) => `${dayHeader(d)} 加工`), "加工数", "不足"]
+    : ["背番号", "品番", "出典", "必要数", "加工数", "不足"];
+  const body = [
+    ...n.rows.map((r) => [r.sebanggo, r.hinban, SOURCE_JA[r.source] ?? r.source, ...reqDays(r), r.required, ...madeDays(r), r.made, r.lacking]),
+    ...(n.unplanned ?? []).map((r) => [r.sebanggo, r.hinban, NO_PLAN, ...days.map(() => null), 0, ...unplannedDays(r), r.total, 0]),
+  ];
+  const unplannedMade = (n.unplanned ?? []).reduce((a, r) => a + r.total, 0);
+  const unplannedDay = (d) => (n.unplanned ?? []).reduce((a, r) => a + (r.days?.[d] || 0), 0);
+  const foot = [
+    "合計", "", "",
+    ...days.map((d) => n.daySum?.[d]?.req || null), n.sum.required,
+    ...days.map((d) => ((n.daySum?.[d]?.made || 0) + unplannedDay(d)) || null), n.sum.made + unplannedMade,
+    n.sum.lacking,
+  ];
+  return { head, body, foot, lackCol: head.length - 1, dayCount: days.length };
+}
+function planSummaryText(n) {
+  const achieved = n.sum.required > 0 ? `${Math.round((n.sum.made / n.sum.required) * 100)}%` : "—";
+  return `必要数 ${n.sum.required.toLocaleString()} / 加工数 ${n.sum.made.toLocaleString()} / 不足 ${n.sum.lacking.toLocaleString()} / 達成率 ${achieved}`;
+}
+// Flat rows for CSV and the Excel 必要数vs加工数 sheet (one row per part, or per part per day).
+const PLAN_FLAT_HEADER = ["工場", "背番号", "品番", "出典", "必要数", "加工数", "不足"];
+const PLAN_DAILY_FLAT_HEADER = ["工場", "日付", "背番号", "品番", "出典", "必要数", "加工数", "不足"];
+function planFlatRows(nodes, daily) {
+  const out = [];
+  planNodes(nodes).forEach((n) => {
+    const all = [
+      ...n.rows.map((r) => ({ r, source: SOURCE_JA[r.source] ?? r.source, planned: true })),
+      ...(n.unplanned ?? []).map((r) => ({ r, source: NO_PLAN, planned: false })),
+    ];
+    all.forEach(({ r, source, planned }) => {
+      if (!daily) {
+        out.push(planned
+          ? [n.factory, r.sebanggo, r.hinban, source, r.required, r.made, r.lacking]
+          : [n.factory, r.sebanggo, r.hinban, source, 0, r.total, 0]);
+        return;
+      }
+      daily.dayList.forEach((d) => {
+        const req = planned ? r.days?.[d]?.req || 0 : 0;
+        const made = planned ? r.days?.[d]?.made || 0 : r.days?.[d] || 0;
+        if (!req && !made) return;
+        out.push([n.factory, d, r.sebanggo, r.hinban, source, req, made, Math.max(0, req - made)]);
+      });
+    });
+  });
+  return out;
+}
+
 // ─── CSV ──────────────────────────────────────────────────────────────────────
 function csvCell(v) {
   const s = v == null ? "" : String(v);
@@ -213,13 +274,19 @@ function csvCell(v) {
 }
 
 export function exportSpaceCsv(nodes, range, { suffix, daily } = {}) {
-  const header = daily ? DAILY_FLAT_HEADER : FLAT_HEADER;
-  const rows = daily ? dailyFlatRows(nodes, daily.dayList) : flatRows(nodes);
-  const lines = [
-    [`期間`, range.from, range.to].map(csvCell).join(","),
-    header.map(csvCell).join(","),
-    ...rows.map((row) => row.map(csvCell).join(",")),
-  ];
+  const lines = [[`期間`, range.from, range.to].map(csvCell).join(",")];
+  if (dataNodes(nodes).length) {
+    const header = daily ? DAILY_FLAT_HEADER : FLAT_HEADER;
+    const rows = daily ? dailyFlatRows(nodes, daily.dayList) : flatRows(nodes);
+    lines.push(header.map(csvCell).join(","), ...rows.map((row) => row.map(csvCell).join(",")));
+  }
+  if (planNodes(nodes).length) {
+    if (lines.length > 1) lines.push("", csvCell("必要数 vs 加工数"));
+    lines.push(
+      (daily ? PLAN_DAILY_FLAT_HEADER : PLAN_FLAT_HEADER).map(csvCell).join(","),
+      ...planFlatRows(nodes, daily).map((row) => row.map(csvCell).join(","))
+    );
+  }
   // BOM so Excel opens the Japanese text correctly
   download(new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }), `${baseName(range, suffix)}.csv`);
 }
@@ -231,6 +298,8 @@ export async function exportSpaceExcel(nodes, range, factories, { suffix, daily 
   const wb = XLSX.utils.book_new();
   const period = range.from === range.to ? range.from : `${range.from} 〜 ${range.to}`;
 
+  const hasProd = dataNodes(nodes).length > 0;
+  if (hasProd) {
   const summary = XLSX.utils.aoa_to_sheet([["期間", period], [], SUMMARY_HEADER, ...summaryRows(nodes)]);
   summary["!cols"] = [{ wch: 12 }, { wch: 16 }, { wch: 8 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }];
   XLSX.utils.book_append_sheet(wb, summary, "集計");
@@ -242,14 +311,38 @@ export async function exportSpaceExcel(nodes, range, factories, { suffix, daily 
     ? [{ wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 10 }, { wch: 24 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }]
     : [{ wch: 12 }, { wch: 14 }, { wch: 14 }, { wch: 10 }, { wch: 24 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 10 }];
   XLSX.utils.book_append_sheet(wb, all, "全データ");
+  }
 
   const used = new Set(["集計", "全データ"]);
+  if (planNodes(nodes).length) {
+    const ws = XLSX.utils.aoa_to_sheet([
+      ["期間", period],
+      [],
+      daily ? PLAN_DAILY_FLAT_HEADER : PLAN_FLAT_HEADER,
+      ...planFlatRows(nodes, daily),
+    ]);
+    ws["!cols"] = daily
+      ? [{ wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 24 }, { wch: 9 }, { wch: 10 }, { wch: 10 }, { wch: 10 }]
+      : [{ wch: 12 }, { wch: 10 }, { wch: 24 }, { wch: 9 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
+    XLSX.utils.book_append_sheet(wb, ws, "必要数vs加工数");
+    used.add("必要数vs加工数");
+  }
   factories.forEach((factory) => {
-    const own = dataNodes(nodes).filter((n) => n.factory === factory);
+    const own = nodes.filter((n) => n.factory === factory && (n.kind === "table" || n.kind === "psa" || n.kind === "plan"));
     if (own.length === 0) return;
     const aoa = [[factoryTitle(factory)], ["期間", period]];
+    let widest = 0;
     own.forEach((n) => {
       aoa.push([]);
+      if (n.kind === "plan") {
+        const t = planTable(n, daily);
+        widest = Math.max(widest, t.head.length);
+        aoa.push(["必要数 vs 加工数", "", planSummaryText(n)]);
+        aoa.push(t.head);
+        t.body.forEach((row) => aoa.push(row.map((v) => (v == null ? "" : v))));
+        aoa.push(t.foot.map((v) => (v == null ? "" : v)));
+        return;
+      }
       if (daily) {
         const t = pivotTable(n, daily);
         aoa.push([`${processLabel(n.process)} (${n.process})`, "", `日別: ${t.label}`]);
@@ -270,9 +363,11 @@ export async function exportSpaceExcel(nodes, range, factories, { suffix, daily 
       }
     });
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws["!cols"] = daily
+    const baseCols = daily
       ? [{ wch: 14 }, { wch: 26 }, ...daily.dayList.map(() => ({ wch: 10 })), { wch: 10 }, { wch: 10 }, { wch: 10 }]
       : [{ wch: 14 }, { wch: 26 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
+    while (baseCols.length < widest) baseCols.push({ wch: 10 });
+    ws["!cols"] = baseCols;
     // sheet names: max 31 chars, no []:*?/\ , unique
     let name = String(factory).replace(/[[\]:*?/\\]/g, "_").slice(0, 31) || "Sheet";
     while (used.has(name)) name = `${name.slice(0, 28)}_${used.size}`;
@@ -311,7 +406,8 @@ function hexToRgb(hex) {
 // One section per factory (big title), one table per process.
 export async function exportSpacePdf(nodes, range, factories, factoryColor, { suffix, daily } = {}) {
   const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-  const landscape = Boolean(daily) && daily.dayList.length > 5;
+  const planDays = planNodes(nodes).length && daily ? daily.dayList.length * 2 : 0;
+  const landscape = Boolean(daily) && (daily.dayList.length > 5 || planDays > 4);
   const doc = new jsPDF({ orientation: landscape ? "landscape" : "portrait", unit: "mm", format: "a4" });
   await loadJapaneseFont(doc);
   const pageW = doc.internal.pageSize.getWidth();
@@ -337,7 +433,7 @@ export async function exportSpacePdf(nodes, range, factories, factoryColor, { su
   };
 
   factories.forEach((factory) => {
-    const own = dataNodes(nodes).filter((n) => n.factory === factory);
+    const own = nodes.filter((n) => n.factory === factory && (n.kind === "table" || n.kind === "psa" || n.kind === "plan"));
     if (own.length === 0) return;
     ensureSpace(30);
     const [r, g, b] = hexToRgb(factoryColor?.get(factory));
@@ -353,6 +449,38 @@ export async function exportSpacePdf(nodes, range, factories, factoryColor, { su
       ensureSpace(24);
       doc.setFontSize(10);
       doc.setTextColor(40, 40, 40);
+      if (n.kind === "plan") {
+        const t = planTable(n, daily);
+        doc.text(`必要数 vs 加工数   ${planSummaryText(n)}`, margin, y);
+        y += 2;
+        const cell = (v) => (v == null || v === "" ? "" : typeof v === "number" ? v.toLocaleString() : v);
+        const wide = t.head.length > 14;
+        autoTable(doc, {
+          startY: y,
+          head: [t.head],
+          body: t.body.map((row) => row.map(cell)),
+          foot: [t.foot.map(cell)],
+          margin: { left: margin, right: margin },
+          theme: "grid",
+          styles: { ...font, fontSize: wide ? 6 : 8, cellPadding: wide ? 0.8 : 1.4, lineColor: [225, 225, 225], lineWidth: 0.1 },
+          headStyles: { ...font, fillColor: [245, 245, 245], textColor: [90, 90, 90] },
+          footStyles: { ...font, fillColor: [250, 250, 250], textColor: [20, 20, 20] },
+          didParseCell: (data) => {
+            if (data.column.index >= 3) data.cell.styles.halign = "right";
+            const ci = data.column.index;
+            // required block light red, made block light green (like the screen)
+            if (data.section === "head" && ci >= 3 && ci < t.lackCol) {
+              data.cell.styles.fillColor = ci <= 3 + t.dayCount ? [253, 236, 236] : [232, 246, 238];
+            }
+            if (data.section !== "head" && ci === t.lackCol && Number(String(data.cell.raw).replace(/,/g, "")) > 0) {
+              data.cell.styles.textColor = [200, 30, 30];
+            }
+          },
+          willDrawPage: () => doc.setFont("NotoSansJP", "normal"),
+        });
+        y = doc.lastAutoTable.finalY + 7;
+        return;
+      }
       const summary = n.kind === "psa"
         ? `ロール ${n.sum.rolls.toLocaleString()} / 完了 ${n.sum.completed.toLocaleString()} / ${n.sum.meters.toLocaleString()} m`
         : `数量 ${n.sum.total.toLocaleString()} / 不良 ${n.sum.ng.toLocaleString()} / 不良率 ${rate(n.sum.ng, n.sum.total).toFixed(2)}%`;
