@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { fetchFactorySpaceSummary, fetchMasterFactories } from "../../services/api";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf } from "../../utils/factorySpaceExport";
+import { getDefectStatus } from "../../utils/statusHelpers";
 
 // ─── Factory List › Space view ────────────────────────────────────────────────
 // A free canvas (pan / zoom) with one table per factory × process. Tables can be
@@ -9,6 +10,7 @@ import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf } from "../../utils/fa
 
 const LAYOUT_KEY = "freya.factorySpace.layout.v3";
 const VIEW_KEY = "freya.factorySpace.view.v1";
+const SORT_KEY = "freya.factorySpace.sort.v1";
 
 const NODE_W = 400;
 const COL_GAP = 220; // between factories
@@ -107,11 +109,12 @@ function fmt(n) {
 function rateOf(ng, total) {
   return total > 0 ? Math.round((ng / total) * 10000) / 100 : 0;
 }
+// Same rule and colors as the Cards tab (statusHelpers.getDefectStatus):
+// >= 2.0% red, >= 1.5% amber, below that green. NG counts are red (text-error).
 function rateClass(rate) {
-  if (rate >= 2) return "text-[var(--status-danger)]";
-  if (rate >= 1) return "text-amber-600 dark:text-amber-400";
-  return "text-emerald-600 dark:text-emerald-400";
+  return getDefectStatus(rate).valueColor;
 }
+const NG_CLASS = "text-error font-bold";
 function estimateHeight(node) {
   if (node.kind === "empty") return 90;
   return 140 + node.rows.length * ROW_H;
@@ -253,7 +256,7 @@ function findMatches(nodes, query) {
 
 // ─── One table on the canvas ──────────────────────────────────────────────────
 const SpaceNode = memo(function SpaceNode({
-  node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure,
+  node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort,
 }) {
   const ref = useRef(null);
   const L = (k) => TEXT[k][isJa ? 1 : 0];
@@ -316,11 +319,11 @@ const SpaceNode = memo(function SpaceNode({
           </div>
           <NodeTable
             columns={[
-              { label: "背番号", width: 76, cell: (r) => r.sebanggo || "—", cls: () => "font-bold text-[var(--text-primary)]" },
-              { label: "品番", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
-              { label: L("total"), width: 66, right: true, cell: (r) => fmt(r.total), cls: () => "text-[var(--text-primary)]" },
-              { label: L("ng"), width: 46, right: true, cell: (r) => fmt(r.ng), cls: (r) => (r.ng > 0 ? "text-[var(--status-danger)] font-semibold" : "text-[var(--text-muted)]") },
-              { label: L("rate"), width: 62, right: true, cell: (r) => `${rateOf(r.ng, r.total).toFixed(2)}%`, cls: (r) => (r.ng > 0 ? rateClass(rateOf(r.ng, r.total)) : "text-[var(--text-muted)]") },
+              { label: "背番号", sortKey: "sebanggo", sortValue: (r) => r.sebanggo, width: 76, cell: (r) => r.sebanggo || "—", cls: () => "font-bold text-[var(--text-primary)]" },
+              { label: "品番", sortKey: "hinban", sortValue: (r) => r.hinban, cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
+              { label: L("total"), sortKey: "total", sortValue: (r) => r.total, numeric: true, width: 66, right: true, cell: (r) => fmt(r.total), cls: () => "text-[var(--text-primary)]" },
+              { label: L("ng"), sortKey: "ng", sortValue: (r) => r.ng, numeric: true, width: 46, right: true, cell: (r) => fmt(r.ng), cls: (r) => (r.ng > 0 ? NG_CLASS : "text-[var(--text-muted)]") },
+              { label: L("rate"), sortKey: "rate", sortValue: (r) => rateOf(r.ng, r.total), numeric: true, width: 62, right: true, cell: (r) => `${rateOf(r.ng, r.total).toFixed(2)}%`, cls: (r) => `font-bold ${rateClass(rateOf(r.ng, r.total))}` },
             ]}
             rows={node.rows}
             sumCells={[
@@ -330,6 +333,8 @@ const SpaceNode = memo(function SpaceNode({
               { value: `${rateOf(node.sum.ng, node.sum.total).toFixed(2)}%`, cls: rateClass(rateOf(node.sum.ng, node.sum.total)) },
             ]}
             matchedRows={matchedRows}
+            sort={sort}
+            onSort={(key, numeric) => onSort(node.id, key, numeric)}
             activeRowKey={activeRowKey}
           />
         </>
@@ -344,11 +349,11 @@ const SpaceNode = memo(function SpaceNode({
           </div>
           <NodeTable
             columns={[
-              { label: "品番", cell: (r) => r.hinban || "—", title: (r) => `${r.hinban}${r.hinmei ? ` ${r.hinmei}` : ""}`, cls: () => "font-bold text-[var(--text-primary)]" },
-              { label: L("labelHinban"), width: 64, cell: (r) => r.labelHinban || "—", cls: () => "text-[var(--text-muted)]" },
-              { label: L("rolls"), width: 50, right: true, cell: (r) => fmt(r.rolls), cls: () => "text-[var(--text-primary)]" },
-              { label: L("completed"), width: 74, right: true, cell: (r) => fmt(r.completed), cls: () => "text-[var(--text-primary)]" },
-              { label: "m", width: 64, right: true, cell: (r) => fmt(r.meters), cls: () => "text-[var(--text-primary)]" },
+              { label: "品番", sortKey: "hinban", sortValue: (r) => r.hinban, cell: (r) => r.hinban || "—", title: (r) => `${r.hinban}${r.hinmei ? ` ${r.hinmei}` : ""}`, cls: () => "font-bold text-[var(--text-primary)]" },
+              { label: L("labelHinban"), sortKey: "labelHinban", sortValue: (r) => r.labelHinban, width: 64, cell: (r) => r.labelHinban || "—", cls: () => "text-[var(--text-muted)]" },
+              { label: L("rolls"), sortKey: "rolls", sortValue: (r) => r.rolls, numeric: true, width: 50, right: true, cell: (r) => fmt(r.rolls), cls: () => "text-[var(--text-primary)]" },
+              { label: L("completed"), sortKey: "completed", sortValue: (r) => r.completed, numeric: true, width: 74, right: true, cell: (r) => fmt(r.completed), cls: () => "text-[var(--text-primary)]" },
+              { label: "m", sortKey: "meters", sortValue: (r) => r.meters, numeric: true, width: 64, right: true, cell: (r) => fmt(r.meters), cls: () => "text-[var(--text-primary)]" },
             ]}
             rows={node.rows}
             sumCells={[
@@ -358,6 +363,8 @@ const SpaceNode = memo(function SpaceNode({
               { value: fmt(node.sum.meters) },
             ]}
             matchedRows={matchedRows}
+            sort={sort}
+            onSort={(key, numeric) => onSort(node.id, key, numeric)}
             activeRowKey={activeRowKey}
           />
         </>
@@ -366,7 +373,20 @@ const SpaceNode = memo(function SpaceNode({
   );
 });
 
-function NodeTable({ columns, rows, sumCells, matchedRows, activeRowKey }) {
+function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey, sort, onSort }) {
+  const rows = useMemo(() => {
+    const col = sort && columns.find((c) => c.sortKey === sort.key);
+    if (!col) return rawRows; // default: as built (biggest first)
+    const dir = sort.dir === "asc" ? 1 : -1;
+    return [...rawRows].sort((a, b) => {
+      const va = col.sortValue(a);
+      const vb = col.sortValue(b);
+      if (col.numeric) return ((Number(va) || 0) - (Number(vb) || 0)) * dir;
+      return String(va ?? "").localeCompare(String(vb ?? ""), "ja", { numeric: true }) * dir;
+    });
+  // columns are rebuilt every render; the sort only depends on the key, direction and rows
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawRows, sort?.key, sort?.dir]);
   const colgroup = (
     <colgroup>
       {columns.map((c, i) => <col key={i} style={c.width ? { width: c.width } : undefined} />)}
@@ -380,9 +400,29 @@ function NodeTable({ columns, rows, sumCells, matchedRows, activeRowKey }) {
           {colgroup}
           <thead>
             <tr className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]" style={{ height: HEADER_H }}>
-              {columns.map((c, i) => (
-                <th key={i} className={`font-semibold ${c.right ? "text-right" : "text-left"} ${pad(i)}`}>{c.label}</th>
-              ))}
+              {columns.map((c, i) => {
+                const active = sort?.key === c.sortKey;
+                return (
+                  <th key={i} className={`font-semibold ${c.right ? "text-right" : "text-left"} ${pad(i)}`}>
+                    <button
+                      type="button"
+                      data-no-drag
+                      onClick={() => onSort(c.sortKey, c.numeric)}
+                      className={`inline-flex items-center gap-0.5 uppercase tracking-wider cursor-pointer hover:text-[var(--text-primary)] ${
+                        active ? "text-[var(--text-primary)]" : ""
+                      } ${c.right ? "flex-row-reverse" : ""}`}
+                    >
+                      {c.label}
+                      <span
+                        className={`material-symbols-outlined ${active ? "" : "opacity-0"}`}
+                        style={{ fontSize: 11 }}
+                      >
+                        {active && sort.dir === "asc" ? "arrow_upward" : "arrow_downward"}
+                      </span>
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
@@ -494,6 +534,21 @@ export default function FactorySpaceView() {
     heightsRef.current[id] = h;
     setHeights((prev) => (prev[id] === h ? prev : { ...prev, [id]: h }));
   }, []);
+  // per-table sort: { [tableId]: { key, dir } }, kept in this browser
+  const [sorts, setSorts] = useState(() => readJson(SORT_KEY, {}));
+  const onSort = useCallback((nodeId, key, numeric) => {
+    setSorts((prev) => {
+      const cur = prev[nodeId];
+      const firstDir = numeric ? "desc" : "asc";
+      const next = { ...prev };
+      if (!cur || cur.key !== key) next[nodeId] = { key, dir: firstDir };
+      else if (cur.dir === firstDir) next[nodeId] = { key, dir: firstDir === "desc" ? "asc" : "desc" };
+      else delete next[nodeId]; // third click: back to the default order
+      writeJson(SORT_KEY, next);
+      return next;
+    });
+  }, []);
+
   // selection (table ids)
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const selectedRef = useRef(selectedIds);
@@ -633,6 +688,8 @@ export default function FactorySpaceView() {
     const isMiddle = e.button === 1;
     const isLeft = e.button === 0;
     if (!isMiddle && !isLeft) return;
+    // header sort buttons etc.: a plain click, no select / drag
+    if (isLeft && !spaceHeld.current && e.target.closest("[data-no-drag]")) return;
     e.preventDefault(); // no text selection, no middle-click autoscroll
     clearTimeout(animTimer.current);
     setAnimating(false);
@@ -1204,19 +1261,21 @@ export default function FactorySpaceView() {
                 isJa={isJa}
                 onMeasure={onMeasure}
                 selected={selectedIds.has(n.id)}
+                sort={sorts[n.id]}
+                onSort={onSort}
               />
             );
           })}
         </div>
 
         {/* factory jump list */}
-        <div className="absolute left-3 top-3 flex max-w-[calc(100%-340px)] flex-wrap gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
+        <div className="absolute left-3 top-3 z-20 flex max-w-[calc(100%-340px)] flex-wrap gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
           {factories.map((f) => (
             <button
               key={f}
               type="button"
               onClick={() => fitBounds(nodes.filter((n) => n.factory === f).map((n) => n.id), { maxScale: FOCUS_SCALE })}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/90 px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] shadow-2xs backdrop-blur hover:border-[var(--border-strong)]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)] shadow-2xs backdrop-blur hover:border-[var(--border-strong)]"
             >
               <span className="h-2 w-2 rounded-full" style={{ background: factoryColor.get(f) }} />
               {f}
@@ -1252,12 +1311,12 @@ export default function FactorySpaceView() {
 
         {/* status */}
         {exportError && (
-          <div className="absolute left-1/2 top-12 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-[var(--status-danger)] shadow-sm">
+          <div className="absolute left-1/2 top-12 z-20 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-[var(--status-danger)] shadow-sm">
             {L("exportFailed")} ({exportError})
           </div>
         )}
         {(loading || result.error) && (
-          <div className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold shadow-sm">
+          <div className="absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold shadow-sm">
             {result.error && !loading
               ? <span className="text-[var(--status-danger)]">{L("loadError")} ({result.error})</span>
               : <span className="text-[var(--text-muted)]">{L("loading")}…</span>}
@@ -1265,7 +1324,7 @@ export default function FactorySpaceView() {
         )}
 
         {/* camera controls */}
-        <div className="absolute right-3 top-3 flex items-center gap-1 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-sm" onPointerDown={(e) => e.stopPropagation()}>
+        <div className="absolute right-3 top-3 z-20 flex items-center gap-1 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-sm" onPointerDown={(e) => e.stopPropagation()}>
           <IconBtn icon="remove" onClick={() => zoomBy(1 / 1.25)} />
           <span className="w-11 text-center text-[11px] font-mono text-[var(--text-muted)]">{Math.round(view.scale * 100)}%</span>
           <IconBtn icon="add" onClick={() => zoomBy(1.25)} />
@@ -1274,7 +1333,7 @@ export default function FactorySpaceView() {
           <button type="button" onClick={resetLayout} className="h-7 rounded-[4px] px-2 text-[11px] font-semibold text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]">{L("resetLayout")}</button>
         </div>
 
-        <div className="pointer-events-none absolute bottom-3 left-3 text-[10px] text-[var(--text-muted)]">{L("hint")}</div>
+        <div className="pointer-events-none absolute bottom-3 left-3 z-20 rounded bg-[var(--surface-subtle)] px-1 text-[10px] text-[var(--text-muted)]">{L("hint")}</div>
       </div>
     </div>
   );
