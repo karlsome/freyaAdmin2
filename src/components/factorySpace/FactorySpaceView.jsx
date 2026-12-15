@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { fetchFactorySpaceSummary, fetchMasterFactories } from "../../services/api";
+import { fetchFactorySpaceSummary, fetchMasterFactories, fetchRequiredPlan } from "../../services/api";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf, sortRows, withSort, dayMetricValue } from "../../utils/factorySpaceExport";
 import { getDefectStatus } from "../../utils/statusHelpers";
@@ -35,13 +35,14 @@ const ANIM_MS = 360;
 const ROW_H = 26;
 const HEADER_H = 24;
 
-const PROCESS_ORDER = ["pressDB", "SRSDB", "slitDB", "kensaDB", "firstFactoryProduction"];
+const PROCESS_ORDER = ["pressDB", "SRSDB", "slitDB", "kensaDB", "firstFactoryProduction", "plan"];
 const PROCESS_META = {
   pressDB: { en: "Press", ja: "プレス", accent: "#2563eb" },
   SRSDB: { en: "SRS", ja: "SRS", accent: "#7c3aed" },
   slitDB: { en: "Slit", ja: "スリット", accent: "#0891b2" },
   kensaDB: { en: "Inspection", ja: "検査", accent: "#059669" },
   firstFactoryProduction: { en: "PSA (laminating)", ja: "PSA (ラミネート)", accent: "#d97706" },
+  plan: { en: "Required vs made", ja: "必要数 vs 加工数", accent: "#dc2626" },
 };
 const FACTORY_COLORS = ["#d97706", "#2563eb", "#059669", "#dc2626", "#7c3aed", "#0891b2", "#db2777", "#65a30d", "#475569"];
 
@@ -85,6 +86,17 @@ const TEXT = {
   showInDays: ["Day cells show", "日別セルの表示"],
   openDay: ["Show the records for this day", "この日のレコードを表示"],
   openTotal: ["Show the records behind this total", "合計のレコードを表示"],
+  required: ["Required", "必要数"],
+  requiredExcel: ["Required (Noda / Excel 生産)", "必要数 (野田 / Excel 生産)"],
+  madePress: ["Made (press)", "加工した (プレス)"],
+  made: ["Made", "加工数"],
+  lacking: ["Lacking", "足りない分"],
+  achieved: ["Achieved", "達成率"],
+  unplanned: ["Made without a plan (not in Noda or the Excel)", "計画がない加工 (野田・Excelにない)"],
+  planNotSynced: ["Excel plan not synced for", "Excel計画が未同期:"],
+  planSyncHint: ["use Sync from Excel on the First Factory page", "第一工場ページの「Excelから同期」で同期してください"],
+  sourceNoda: ["Required from Noda (customer orders, by 納入指示日)", "必要数: 野田（客先注文・納入指示日）"],
+  sourceExcel: ["Required from the Excel plan (生産 row)", "必要数: Excel計画（生産）"],
   exportNoteSelected: ["Selected tables only ({n})", "選択中の表のみ ({n} 件)"],
   selected: ["{n} selected", "{n} 件選択中"],
   clearSelection: ["Clear (Esc)", "解除 (Esc)"],
@@ -168,6 +180,7 @@ function daySumText(daySum, date, metric, psa) {
 }
 function estimateHeight(node) {
   if (node.kind === "empty") return 90;
+  if (node.kind === "plan") return 200 + node.rows.length * ROW_H;
   return 140 + node.rows.length * ROW_H;
 }
 
@@ -184,7 +197,10 @@ function datesBetween(from, to) {
   return out;
 }
 
+const PLAN_W = 470; // required-vs-made table, Summary mode
+const PLAN_DAILY_BASE_W = 530; // + two day columns (required, made) per day
 function nodeWidth(node, daily, dayCount) {
+  if (node.kind === "plan") return daily ? PLAN_DAILY_BASE_W + 2 * dayCount * DAY_W : PLAN_W;
   if (!daily || node.kind === "empty") return NODE_W;
   return DAILY_BASE_W + dayCount * DAY_W;
 }
@@ -192,7 +208,7 @@ function nodeWidth(node, daily, dayCount) {
 // Turn the API response into nodes, one per factory × process (+ one empty node
 // for a factory that made nothing in the range, so it stays on the map).
 // With per-day rows (byDay), each part row also gets row.days[date].
-function buildNodes(data, masterFactories, { daily = false, dayCount = 1 } = {}) {
+function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan = null } = {}) {
   const byId = new Map();
   const ensure = (factory, process, kind) => {
     const id = `${factory}::${process}`;
@@ -268,6 +284,8 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1 } = {})
     }
   });
 
+  if (data) addPlanNodes(byId, data, plan, daily, dayCount);
+
   const seen = new Set();
   const factories = [];
   const addFactory = (f) => {
@@ -297,6 +315,67 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1 } = {})
     }
   });
   return { nodes, factories };
+}
+
+// Required vs made, one table per factory that has Excel plan rows in the range:
+// required = Excel product plan (生産 row), made = pressDB. Parts made without a
+// plan are kept apart (node.unplanned).
+function addPlanNodes(byId, data, plan, daily, dayCount) {
+  if (!plan?.rows?.length) return;
+  const made = new Map(); // factory -> Map(key -> { key, sebanggo, hinban, total, days })
+  (data.rows ?? []).forEach((r) => {
+    if (r.process !== "pressDB") return;
+    const factory = r.factory || "—";
+    if (!made.has(factory)) made.set(factory, new Map());
+    const key = `${r.sebanggo}|${r.hinban}`;
+    const m = made.get(factory);
+    if (!m.has(key)) m.set(key, { key, sebanggo: r.sebanggo, hinban: r.hinban, total: 0, days: {} });
+    const row = m.get(key);
+    const qty = Number(r.total) || 0;
+    row.total += qty;
+    if (r.date) row.days[r.date] = (row.days[r.date] || 0) + qty;
+  });
+  const byFactory = new Map();
+  plan.rows.forEach((p) => {
+    if (!byFactory.has(p.factory)) byFactory.set(p.factory, []);
+    byFactory.get(p.factory).push(p);
+  });
+  byFactory.forEach((rawList, factory) => {
+    const m = made.get(factory) ?? new Map();
+    // masterDB can hold the same 品番 twice under different 背番号 (e.g. 26Bチ and
+    // H7_26Bﾁ): one Excel block then matches both. Keep the one press actually made
+    // (or the first), so the requirement isn't counted twice.
+    const byHinban = new Map();
+    rawList.forEach((p) => {
+      const k = p.source === "noda" ? `${p.sebanggo}|${p.hinban}` : p.hinban;
+      const cur = byHinban.get(k);
+      const madeHere = m.has(`${p.sebanggo}|${p.hinban}`);
+      if (!cur || (!cur.madeHere && madeHere)) byHinban.set(k, { p, madeHere });
+    });
+    const list = [...byHinban.values()].map((x) => x.p);
+    const daySum = {};
+    const rows = list.map((p) => {
+      const key = `${p.sebanggo}|${p.hinban}`;
+      const mm = m.get(key);
+      const days = {};
+      Object.entries(p.days || {}).forEach(([d, q]) => { days[d] = { req: q, made: 0 }; });
+      Object.entries(mm?.days || {}).forEach(([d, q]) => { days[d] = { req: days[d]?.req ?? 0, made: q }; });
+      Object.entries(days).forEach(([d, v]) => {
+        const t = daySum[d] || (daySum[d] = { req: 0, made: 0 });
+        t.req += v.req;
+        t.made += v.made;
+      });
+      const required = Number(p.total) || 0;
+      const madeTotal = mm?.total ?? 0;
+      return { key, sebanggo: p.sebanggo, hinban: p.hinban, source: p.source || "excel", required, made: madeTotal, lacking: Math.max(0, required - madeTotal), days };
+    }).sort((a, b) => b.required - a.required);
+    const planned = new Set(rows.map((r) => r.key));
+    const unplanned = [...m.values()].filter((x) => !planned.has(x.key)).sort((a, b) => b.total - a.total);
+    const sum = rows.reduce((s, r) => ({ required: s.required + r.required, made: s.made + r.made, lacking: s.lacking + r.lacking }), { required: 0, made: 0, lacking: 0 });
+    const node = { id: `${factory}::plan`, factory, process: "plan", kind: "plan", rows, unplanned, sum, daySum };
+    node.width = nodeWidth(node, daily, dayCount);
+    byId.set(node.id, node);
+  });
 }
 
 // Base layout, in Summary-width coordinates (every table NODE_W wide).
@@ -457,10 +536,11 @@ function findMatches(nodes, query) {
 // ─── One table on the canvas ──────────────────────────────────────────────────
 const SpaceNode = memo(function SpaceNode({
   node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort,
-  onExportNode, exportBusy, dayList, emptyDays, metric = "qty", onMetric, onOpenDay,
+  onExportNode, exportBusy, dayList, emptyDays, metric = "qty", onMetric, onOpenDay, unsyncedDays,
 }) {
   const ref = useRef(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [unplannedOpen, setUnplannedOpen] = useState(false);
   const L = (k) => TEXT[k][isJa ? 1 : 0];
   const meta = PROCESS_META[node.process] ?? { en: node.process, ja: node.process, accent: "#64748b" };
   const psa = node.kind === "psa";
@@ -529,7 +609,7 @@ const SpaceNode = memo(function SpaceNode({
         )}
         {node.kind !== "empty" && (
           <>
-            {daily && (
+            {daily && node.kind !== "plan" && (
               <div
                 data-no-drag
                 title={L("showInDays")}
@@ -551,16 +631,16 @@ const SpaceNode = memo(function SpaceNode({
                 ))}
               </div>
             )}
-            <span className={`${daily ? "" : "ml-auto "}text-[10px] font-mono text-[var(--text-muted)]`}>
+            <span className={`${daily && node.kind !== "plan" ? "" : "ml-auto "}text-[10px] font-mono text-[var(--text-muted)]`}>
               {node.rows.length} {L("parts")}
             </span>
-            <NodeExportMenu
+            {node.kind !== "plan" && <NodeExportMenu
               open={menuOpen}
               setOpen={setMenuOpen}
               busy={exportBusy}
               title={L("exportTable")}
               onExport={(kind) => onExportNode(node.id, kind)}
-            />
+            />}
           </>
         )}
       </div>
@@ -604,6 +684,116 @@ const SpaceNode = memo(function SpaceNode({
           />
         </>
       )}
+
+      {node.kind === "plan" && (() => {
+        const days = dayList ?? [];
+        const dimDay = (d) => emptyDays?.has(d) || unsyncedDays?.has(d);
+        const dayCol = (d, i, kind) => ({
+          group: kind,
+          groupLabel: kind === "req" ? L("requiredExcel") : L("madePress"),
+          groupCls: kind === "req" ? "bg-red-500/10 text-red-700 dark:text-red-300" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+          sepLeft: i === 0,
+          label: d.slice(5).replace("-", "/"),
+          sub: weekdayOf(d, isJa),
+          sortKey: `${kind}:${d}`,
+          numeric: true,
+          width: DAY_W,
+          right: true,
+          dim: dimDay(d),
+          cell: (r) => (r.days?.[d]?.[kind] ? fmt(r.days[d][kind]) : ""),
+          cls: (r) => {
+            const v = r.days?.[d];
+            if (kind === "made" && v?.req > 0 && (v.made || 0) < v.req) return "text-amber-600 font-semibold";
+            return "text-[var(--text-primary)]";
+          },
+        });
+        const reqGroup = { group: "req", groupLabel: L("requiredExcel"), groupCls: "bg-red-500/10 text-red-700 dark:text-red-300" };
+        const madeGroup = { group: "made", groupLabel: L("madePress"), groupCls: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" };
+        const lackCls = (v) => (v > 0 ? NG_CLASS : "text-[var(--status-normal,#16a34a)] font-bold");
+        const columns = [
+          {
+            label: "背番号",
+            sortKey: "sebanggo",
+            width: 104,
+            title: (r) => (r.source === "noda" ? L("sourceNoda") : L("sourceExcel")),
+            cell: (r) => (
+              <span className="inline-flex items-center gap-1">
+                {r.sebanggo || "—"}
+                <span
+                  className={`rounded-[3px] px-1 text-[8px] font-semibold leading-[13px] ${
+                    r.source === "noda" ? "bg-violet-500/15 text-violet-700 dark:text-violet-300" : "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                  }`}
+                >
+                  {r.source === "noda" ? "Noda" : "Excel"}
+                </span>
+              </span>
+            ),
+            cls: () => "font-bold text-[var(--text-primary)]",
+          },
+          { label: "品番", sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
+          ...days.map((d, i) => dayCol(d, i, "req")),
+          { ...reqGroup, label: daily ? L("total") : L("required"), sortKey: "required", sepLeft: !daily, numeric: true, width: 70, right: true, cell: (r) => fmt(r.required), cls: () => "font-bold text-[var(--text-primary)]" },
+          ...days.map((d, i) => dayCol(d, i, "made")),
+          { ...madeGroup, label: daily ? L("total") : L("made"), sortKey: "made", sepLeft: !daily, numeric: true, width: 66, right: true, cell: (r) => fmt(r.made), cls: () => "font-bold text-[var(--text-primary)]" },
+          { label: L("lacking"), sortKey: "lacking", sepLeft: true, numeric: true, width: 70, right: true, cell: (r) => fmt(r.lacking), cls: (r) => lackCls(r.lacking) },
+        ];
+        const sumCells = [
+          { span: 2, value: L("sum") },
+          ...days.map((d) => ({ value: node.daySum?.[d]?.req ? fmt(node.daySum[d].req) : "" })),
+          { value: fmt(node.sum.required) },
+          ...days.map((d) => ({ value: node.daySum?.[d]?.made ? fmt(node.daySum[d].made) : "" })),
+          { value: fmt(node.sum.made) },
+          { value: fmt(node.sum.lacking), cls: lackCls(node.sum.lacking) },
+        ];
+        const achieved = node.sum.required > 0 ? Math.min(999, (node.sum.made / node.sum.required) * 100) : 0;
+        return (
+          <>
+            <div className="grid grid-cols-4 gap-2 mx-3 my-2.5 p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)]">
+              <Stat label={L("required")} value={fmt(node.sum.required)} />
+              <Stat label={L("made")} value={fmt(node.sum.made)} />
+              <Stat label={L("lacking")} value={fmt(node.sum.lacking)} className={lackCls(node.sum.lacking)} />
+              <Stat label={L("achieved")} value={`${achieved.toFixed(0)}%`} className={achieved >= 100 ? "text-[var(--status-normal,#16a34a)]" : "text-amber-600"} />
+            </div>
+            <NodeTable
+              columns={columns}
+              rows={node.rows}
+              sumCells={sumCells}
+              matchedRows={matchedRows}
+              sort={sort}
+              onSort={(key, numeric) => onSort(node.id, key, numeric)}
+              activeRowKey={activeRowKey}
+            />
+            {node.unplanned.length > 0 && (
+              <div className="mx-3 mb-3 rounded-[6px] border border-[var(--border)]">
+                <button
+                  type="button"
+                  data-no-drag
+                  onClick={() => setUnplannedOpen((o) => !o)}
+                  className="flex w-full cursor-pointer items-center gap-1.5 px-2.5 py-1.5 text-left text-[11px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <span className="material-symbols-outlined" style={{ fontSize: 15 }}>{unplannedOpen ? "expand_less" : "expand_more"}</span>
+                  {L("unplanned")} ({node.unplanned.length})
+                  <span className="ml-auto font-mono">{fmt(node.unplanned.reduce((s2, r) => s2 + r.total, 0))}</span>
+                </button>
+                {unplannedOpen && (
+                  <table className="w-full table-fixed text-[11px] font-mono border-t border-[var(--border)]">
+                    <colgroup><col style={{ width: 76 }} /><col /><col style={{ width: 70 }} /></colgroup>
+                    <tbody>
+                      {node.unplanned.map((r) => (
+                        <tr key={r.key} className="border-b border-[var(--border)] last:border-b-0" style={{ height: ROW_H }}>
+                          <td className="pl-2.5 font-bold text-[var(--text-primary)] truncate">{r.sebanggo || "—"}</td>
+                          <td className="pl-1.5 text-[var(--text-muted)] truncate" title={r.hinban}>{r.hinban || "—"}</td>
+                          <td className="pr-2.5 text-right text-[var(--text-primary)]">{fmt(r.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {node.kind === "psa" && (
         <>
@@ -717,6 +907,24 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
         <table className="w-full table-fixed text-[11px] font-mono">
           {colgroup}
           <thead>
+            {columns.some((c) => c.group) && (
+              <tr className="text-[9px] font-bold tracking-wider" style={{ height: 20 }}>
+                {columns.reduce((cells, c, i) => {
+                  const last = cells[cells.length - 1];
+                  if (last && c.group && last.group === c.group) last.span += 1;
+                  else cells.push({ group: c.group, label: c.groupLabel, cls: c.groupCls, span: 1, first: i });
+                  return cells;
+                }, []).map((g) => (
+                  <th
+                    key={g.first}
+                    colSpan={g.span}
+                    className={`${g.group ? `${g.cls} border-l border-l-[color:var(--border-strong,var(--border))] text-center` : ""} truncate px-1`}
+                  >
+                    {g.label || ""}
+                  </th>
+                ))}
+              </tr>
+            )}
             <tr className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]" style={{ height: HEADER_H }}>
               {columns.map((c, i) => {
                 const active = sort?.key === c.sortKey;
@@ -886,12 +1094,31 @@ export default function FactorySpaceView() {
     return () => { alive = false; };
   }, [range.from, range.to, rangeKey, dayCount]);
 
+  // Excel product plan (required quantities); optional: on error there are no plan tables
+  const [planResult, setPlanResult] = useState({ key: null, data: null });
+  useEffect(() => {
+    let alive = true;
+    fetchRequiredPlan(range.from, range.to)
+      .then((data) => { if (alive) setPlanResult({ key: rangeKey, data }); })
+      .catch(() => { if (alive) setPlanResult({ key: rangeKey, data: null }); });
+    return () => { alive = false; };
+  }, [range.from, range.to, rangeKey]);
+  const plan = planResult.key === rangeKey ? planResult.data : null;
+  const unsyncedMonths = useMemo(
+    () => Object.entries(plan?.months ?? {}).filter(([, m]) => !m.synced).map(([m]) => m),
+    [plan]
+  );
+  const unsyncedDays = useMemo(
+    () => new Set(dayList.filter((d) => unsyncedMonths.includes(d.slice(0, 7)))),
+    [dayList, unsyncedMonths]
+  );
+
   // the loaded data has per-day rows (an older server won't send dates)
   const dataHasDays = Boolean(result.data?.byDay);
   const daily = mode === "daily" && dailyRangeOk && dataHasDays && !loading;
   const { nodes, factories } = useMemo(
-    () => buildNodes(result.data, masterFactories, { daily, dayCount }),
-    [result.data, masterFactories, daily, dayCount]
+    () => buildNodes(result.data, masterFactories, { daily, dayCount, plan }),
+    [result.data, masterFactories, daily, dayCount, plan]
   );
   // dates with no production anywhere -> greyed columns
   const emptyDays = useMemo(() => {
@@ -1534,7 +1761,11 @@ export default function FactorySpaceView() {
           .filter((n) => n.kind !== "empty")
           .map((n) => {
             const meta = PROCESS_META[n.process] ?? { en: n.process, ja: n.process };
-            const value = n.kind === "psa" ? `${fmt(n.sum.meters)} m` : `${fmt(n.sum.total)}`;
+            const value = n.kind === "psa"
+              ? `${fmt(n.sum.meters)} m`
+              : n.kind === "plan"
+                ? `${fmt(n.sum.made)} / ${fmt(n.sum.required)}`
+                : `${fmt(n.sum.total)}`;
             return { label: isJa ? meta.ja : meta.en, value, accent: meta.accent };
           });
         const ids = clusterNodes.map((n) => n.id);
@@ -1857,6 +2088,7 @@ export default function FactorySpaceView() {
                 metric={metrics[n.id] ?? "qty"}
                 onMetric={onMetric}
                 onOpenDay={onOpenDay}
+                unsyncedDays={daily ? unsyncedDays : null}
               />
             );
           })}
@@ -1907,6 +2139,11 @@ export default function FactorySpaceView() {
         {exportError && (
           <div className="absolute left-1/2 top-12 z-20 -translate-x-1/2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-[var(--status-danger)] shadow-sm">
             {L("exportFailed")} ({exportError})
+          </div>
+        )}
+        {!loading && !result.error && unsyncedMonths.length > 0 && (
+          <div className="absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-full border border-amber-400 bg-[var(--surface)] px-3 py-1 text-[11px] font-semibold text-amber-700 shadow-sm dark:text-amber-300">
+            {L("planNotSynced")} {unsyncedMonths.join(", ")} — {L("planSyncHint")}
           </div>
         )}
         {(loading || result.error) && (

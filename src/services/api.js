@@ -277,6 +277,17 @@ export async function fetchProductionData(factoryName, date) {
 }
 
 // ─── Factory List "Space view" summary (per factory / process / 背番号) ───────
+// Required quantities (Excel product plan, 生産 row) per factory part per day.
+// { months: { 'YYYY-MM': { synced, syncedAt, blocks } }, rows: [{ factory, sebanggo, hinban, total, days }] }
+export async function fetchRequiredPlan(from, to) {
+  const key = `requiredPlan_${from}_${to}`;
+  const cached = _getCached(key, SENSOR_TTL);
+  if (cached) return cached;
+  const data = await _getJson(`api/factory/required-plan?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  _setCache(key, data);
+  return data;
+}
+
 // byDay: one row per part per day (rows carry `date`), used for the daily columns.
 export async function fetchFactorySpaceSummary(from, to, { byDay = false } = {}) {
   const key = `spaceSummary_${from}_${to}_${byDay ? "d" : "s"}`;

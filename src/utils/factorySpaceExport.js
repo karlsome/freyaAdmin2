@@ -24,6 +24,9 @@ export const SORT_FIELDS = {
   rolls: { value: (r) => r.rolls, numeric: true },
   completed: { value: (r) => r.completed, numeric: true },
   meters: { value: (r) => r.meters, numeric: true },
+  required: { value: (r) => r.required, numeric: true },
+  made: { value: (r) => r.made, numeric: true },
+  lacking: { value: (r) => r.lacking, numeric: true },
 };
 
 // Value of one day cell for the given metric (daily mode). null = nothing that day.
@@ -38,6 +41,13 @@ export function dayMetricValue(row, date, metric, psa) {
 }
 
 export function sortRows(rows, sort) {
+  // required-vs-made day columns: "req:YYYY-MM-DD" / "made:YYYY-MM-DD"
+  const plan = sort?.key?.match(/^(req|made):(.+)$/);
+  if (plan) {
+    const dir = sort.dir === "asc" ? 1 : -1;
+    const v = (r) => r.days?.[plan[2]]?.[plan[1]] ?? 0;
+    return [...rows].sort((a, b) => (v(a) - v(b)) * dir);
+  }
   if (sort?.key?.startsWith("day:")) {
     const date = sort.key.slice(4);
     const dir = sort.dir === "asc" ? 1 : -1;
