@@ -11,10 +11,11 @@ import FirstFactoryDetailModal from "../FirstFactoryDetailModal";
 // A free canvas (pan / zoom) with one table per factory × process. Tables can be
 // dragged anywhere; positions and the camera are kept in this browser only.
 
-const LAYOUT_KEY = "freya.factorySpace.layout.v3";
+const LAYOUT_KEY = "freya.factorySpace.layout.v4"; // x relative to the factory's flow spot
+const OLD_LAYOUT_KEY = "freya.factorySpace.layout.v3"; // absolute x, no longer read
 const VIEW_KEY = "freya.factorySpace.view.v1";
 const SORT_KEY = "freya.factorySpace.sort.v1";
-const LAYOUT_DAILY_KEY = "freya.factorySpace.layout.daily.v1"; // daily tables are wider: own arrangement
+const OLD_LAYOUT_DAILY_KEY = "freya.factorySpace.layout.daily.v1"; // no longer used (one arrangement now)
 const METRIC_KEY = "freya.factorySpace.metric.v1";
 const MODE_KEY = "freya.factorySpace.mode.v1";
 
@@ -298,42 +299,143 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1 } = {})
   return { nodes, factories };
 }
 
-// Saved positions win. Otherwise a factory's process tables sit side by side, and
-// factories follow each other left to right. A new table of a factory that was
-// already arranged goes to the right of that factory's tables.
-function computeLayout(nodes, factories, saved) {
+// Base layout, in Summary-width coordinates (every table NODE_W wide).
+// Factories go in order. Each one's "flow spot" (cursor) is COL_GAP after the
+// tables already placed in the rows it occupies (0 when nothing is there), so a
+// factory follows whatever came before it, whatever the date range brought in.
+// - a factory never arranged: its tables side by side from the flow spot, y 0;
+// - an arranged factory: saved x is relative to its flow spot (saved y is
+//   absolute), so it keeps its inner arrangement and any extra gap the user gave
+//   it; a new table of it goes right of its saved tables;
+// - anything that would still overlap is pushed right, clear of it.
+// pin: { factory: cursor } holds a factory's flow spot still while it is dragged.
+// Returns { pos: { id: {x, y} } (absolute base), cursors: { factory: cursor } }.
+// expandLayout() then makes room for wide (Daily) tables.
+function computeLayout(nodes, factories, saved, heights = {}, pin = {}) {
   const pos = {};
+  const cursors = {};
   const byFactory = new Map(factories.map((f) => [f, []]));
   nodes.forEach((n) => {
     if (!byFactory.has(n.factory)) byFactory.set(n.factory, []);
     byFactory.get(n.factory).push(n);
   });
+  const hOf = (n) => heights[n.id] ?? estimateHeight(n);
+  const placed = []; // { x, y, y2 }
 
-  let cursorX = 0;
-  byFactory.forEach((own) => {
+  byFactory.forEach((own, factory) => {
     if (own.length === 0) return;
+    // local layout: x from the flow spot, y absolute
+    const local = [];
     const savedOwn = own.filter((n) => saved[n.id]);
-    let x;
-    let y;
     if (savedOwn.length) {
-      x = Math.max(...savedOwn.map((n) => saved[n.id].x + n.width)) + PROC_GAP;
-      y = Math.min(...savedOwn.map((n) => saved[n.id].y));
+      let x = Math.max(...savedOwn.map((n) => saved[n.id].x + NODE_W)) + PROC_GAP;
+      const y = Math.min(...savedOwn.map((n) => saved[n.id].y));
+      own.forEach((n) => {
+        if (saved[n.id]) {
+          local.push({ n, x: saved[n.id].x, y: saved[n.id].y });
+        } else {
+          local.push({ n, x, y });
+          x += NODE_W + PROC_GAP;
+        }
+      });
     } else {
-      x = cursorX;
-      y = 0;
+      own.forEach((n, i) => local.push({ n, x: i * (NODE_W + PROC_GAP), y: 0 }));
     }
-    own.forEach((n) => {
-      if (saved[n.id]) {
-        pos[n.id] = { x: saved[n.id].x, y: saved[n.id].y };
-      } else {
-        pos[n.id] = { x, y };
-        x += n.width + PROC_GAP;
-      }
+    const y1 = Math.min(...local.map((b) => b.y));
+    const y2 = Math.max(...local.map((b) => b.y + hOf(b.n)));
+    let cursor = pin[factory];
+    if (cursor == null) {
+      const inRow = placed.filter((m) => m.y < y2 && y1 < m.y2);
+      cursor = inRow.length ? Math.max(...inRow.map((m) => m.x + NODE_W)) + COL_GAP : 0;
+    }
+    cursors[factory] = cursor;
+    const block = local.map((b) => ({ ...b, x: cursor + b.x }));
+    // still overlapping something placed (e.g. dragged onto it): pushed right
+    let shift = 0;
+    block.forEach((b) => {
+      const by2 = b.y + hOf(b.n);
+      placed.forEach((m) => {
+        if (m.y < by2 && b.y < m.y2 && b.x + shift < m.x + NODE_W && m.x < b.x + shift + NODE_W) {
+          shift = Math.max(shift, m.x + NODE_W + COL_GAP - b.x);
+        }
+      });
     });
-    // default slot for the next factory, whether or not this one was moved
-    cursorX += own.reduce((w, n) => w + n.width + PROC_GAP, 0) - PROC_GAP + COL_GAP;
+    block.forEach((b) => {
+      pos[b.n.id] = { x: b.x + shift, y: b.y };
+      placed.push({ x: b.x + shift, y: b.y, y2: b.y + hOf(b.n) });
+    });
   });
-  return pos;
+  return { pos, cursors };
+}
+
+// Base positions -> on-screen positions.
+// 1. Inside a factory, left to right: a table wider than NODE_W (Daily) pushes the
+//    tables to its right in the same row, keeping every gap exactly as arranged.
+// 2. Then factories as whole blocks, left to right: a factory moves right just
+//    enough to keep its gap to the factories before it (the arranged gap, or
+//    COL_GAP when they overlapped in the base, e.g. a factory that gained tables
+//    in a longer range). A factory's tables always stay together.
+// At Summary width with nothing overlapping, this is the base arrangement.
+function expandLayout(base, nodes, heights, factories) {
+  const items = nodes
+    .filter((n) => base[n.id])
+    .map((n) => {
+      const p = base[n.id];
+      const h = heights[n.id] ?? estimateHeight(n);
+      return { id: n.id, factory: n.factory, bx: p.x, y: p.y, y2: p.y + h, w: n.width ?? NODE_W, x: p.x };
+    });
+  const sameRow = (a, b) => a.y < b.y2 && b.y < a.y2;
+  const order = (a, b) => a.bx - b.bx || a.y - b.y || (a.id < b.id ? -1 : 1);
+
+  // 1. per factory
+  const byFactory = new Map();
+  items.forEach((it) => {
+    if (!byFactory.has(it.factory)) byFactory.set(it.factory, []);
+    byFactory.get(it.factory).push(it);
+  });
+  byFactory.forEach((list) => {
+    list.sort(order);
+    list.forEach((n, i) => {
+      let x = n.bx;
+      for (let k = 0; k < i; k += 1) {
+        const m = list[k];
+        if (!sameRow(m, n)) continue;
+        const baseGap = n.bx - (m.bx + NODE_W);
+        x = Math.max(x, m.x + m.w + (baseGap >= 0 ? baseGap : PROC_GAP));
+      }
+      n.x = x;
+    });
+  });
+
+  // 2. factories as blocks
+  const rank = new Map((factories ?? []).map((f, i) => [f, i]));
+  const blocks = [...byFactory.entries()]
+    .map(([factory, list]) => ({ factory, list, minX: Math.min(...list.map((it) => it.bx)) }))
+    .sort((a, b) => a.minX - b.minX || (rank.get(a.factory) ?? 0) - (rank.get(b.factory) ?? 0));
+  const placed = [];
+  blocks.forEach((blk) => {
+    let shift = 0;
+    blk.list.forEach((n) => {
+      placed.forEach((m) => {
+        if (!sameRow(m, n)) return;
+        const baseGap = n.bx - (m.bx + NODE_W);
+        const gap = baseGap >= 0 ? baseGap : COL_GAP;
+        // only tables that start right of m's start need to clear it
+        if (n.bx < m.bx && baseGap < 0 && n.bx + NODE_W <= m.bx) return;
+        shift = Math.max(shift, m.x + m.w + gap - n.x);
+      });
+    });
+    blk.list.forEach((n) => {
+      n.x += shift;
+      placed.push(n);
+    });
+  });
+
+  const out = {};
+  items.forEach((it) => {
+    out[it.id] = { x: it.x, y: it.y };
+  });
+  return out;
 }
 
 function findMatches(nodes, query) {
@@ -814,41 +916,40 @@ export default function FactorySpaceView() {
   );
 
   // layout
-  const [layouts, setLayouts] = useState(() => ({
-    summary: readJson(LAYOUT_KEY, {}),
-    daily: readJson(LAYOUT_DAILY_KEY, {}),
-  }));
-  const layoutMode = daily ? "daily" : "summary";
-  const layoutModeRef = useRef(layoutMode);
-  useLayoutEffect(() => {
-    layoutModeRef.current = layoutMode;
-  }, [layoutMode]);
-  const saved = layouts[layoutMode];
-  // same API as a plain state setter, always for the arrangement of the current mode
-  const setSaved = useCallback((upd) => {
-    setLayouts((prev) => {
-      const m = layoutModeRef.current;
-      const cur = prev[m];
-      const next = typeof upd === "function" ? upd(cur) : upd;
-      return next === cur ? prev : { ...prev, [m]: next };
-    });
+  // One arrangement for both modes, saved in base (Summary width) coordinates.
+  const [saved, setSaved] = useState(() => readJson(LAYOUT_KEY, {}));
+  useEffect(() => {
+    localStorage.removeItem(OLD_LAYOUT_DAILY_KEY);
+    localStorage.removeItem(OLD_LAYOUT_KEY);
   }, []);
-  const positions = useMemo(() => computeLayout(nodes, factories, saved), [nodes, factories, saved]);
-  const defaultPositions = useMemo(() => computeLayout(nodes, factories, {}), [nodes, factories]);
-  // factories with at least one table away from its default spot (shows the reset icon)
-  const movedFactories = useMemo(() => {
-    const moved = new Set();
-    nodes.forEach((n) => {
-      const p = positions[n.id];
-      const d = defaultPositions[n.id];
-      if (p && d && (p.x !== d.x || p.y !== d.y)) moved.add(n.factory);
-    });
-    return moved;
-  }, [nodes, positions, defaultPositions]);
-  const positionsRef = useRef(positions);
-  const nodesRef = useRef(nodes);
+  const [pin, setPin] = useState({}); // flow spots held still during a drag
   const heightsRef = useRef({});
   const [heights, setHeights] = useState({});
+  const layout = useMemo(() => computeLayout(nodes, factories, saved, heights, pin), [nodes, factories, saved, heights, pin]);
+  const basePositions = layout.pos;
+  // on screen: wide (Daily) tables push the tables to their right
+  const positions = useMemo(
+    () => expandLayout(basePositions, nodes, heights, factories),
+    [basePositions, nodes, heights, factories]
+  );
+  // factories the user arranged (shows the reset icon)
+  const movedFactories = useMemo(() => new Set(nodes.filter((n) => saved[n.id]).map((n) => n.factory)), [nodes, saved]);
+  const positionsRef = useRef(positions); // on-screen (hit tests, fit, search)
+  const basePositionsRef = useRef(basePositions); // absolute base, where moves start
+  const cursorsRef = useRef(layout.cursors); // each factory's flow spot
+  const nodesRef = useRef(nodes);
+  const factoriesRef = useRef(factories);
+  const factoryOf = (id) => nodesRef.current.find((n) => n.id === id)?.factory;
+  // saved form (x relative to the flow spot) of every table in these tables' factories
+  const factoryPositions = useCallback((ids) => {
+    const fs = new Set(nodesRef.current.filter((n) => ids.includes(n.id)).map((n) => n.factory));
+    const out = {};
+    nodesRef.current.forEach((n) => {
+      const p = basePositionsRef.current[n.id];
+      if (fs.has(n.factory) && p) out[n.id] = { x: p.x - (cursorsRef.current[n.factory] ?? 0), y: p.y };
+    });
+    return out;
+  }, []);
   const onMeasure = useCallback((id, h) => {
     heightsRef.current[id] = h;
     setHeights((prev) => (prev[id] === h ? prev : { ...prev, [id]: h }));
@@ -875,11 +976,10 @@ export default function FactorySpaceView() {
   // keep the layout in this browser (debounced; covers drags and arrow-key nudges)
   useEffect(() => {
     const t = setTimeout(() => {
-      writeJson(LAYOUT_KEY, layouts.summary);
-      writeJson(LAYOUT_DAILY_KEY, layouts.daily);
+      writeJson(LAYOUT_KEY, saved);
     }, 300);
     return () => clearTimeout(t);
-  }, [layouts]);
+  }, [saved]);
 
   const [zOrder, setZOrder] = useState({});
   const zCounter = useRef(1);
@@ -893,10 +993,13 @@ export default function FactorySpaceView() {
   const viewRef = useRef(view);
   useLayoutEffect(() => {
     positionsRef.current = positions;
+    basePositionsRef.current = basePositions;
+    cursorsRef.current = layout.cursors;
+    factoriesRef.current = factories;
     nodesRef.current = nodes;
     viewRef.current = view;
     selectedRef.current = selectedIds;
-  }, [positions, nodes, view, selectedIds]);
+  }, [positions, basePositions, layout, factories, nodes, view, selectedIds]);
   const [animating, setAnimating] = useState(false);
   const animTimer = useRef(null);
   const hadSavedView = useRef(readJson(VIEW_KEY, null) != null);
@@ -1004,8 +1107,13 @@ export default function FactorySpaceView() {
   };
 
   const startMove = (ids, e) => {
-    const starts = Object.fromEntries(ids.map((id) => [id, positionsRef.current[id]]).filter(([, p]) => p));
-    drag.current = { ...drag.current, type: "move", starts, sx: e.clientX, sy: e.clientY, moved: false };
+    const starts = Object.fromEntries(ids.map((id) => [id, basePositionsRef.current[id]]).filter(([, p]) => p));
+    const pins = {};
+    Object.keys(starts).forEach((id) => {
+      const f = factoryOf(id);
+      if (f != null) pins[f] = cursorsRef.current[f] ?? 0;
+    });
+    drag.current = { ...drag.current, type: "move", starts, pins, sx: e.clientX, sy: e.clientY, moved: false };
   };
 
   const onPointerDown = (e) => {
@@ -1097,14 +1205,17 @@ export default function FactorySpaceView() {
     if (d.type === "move") {
       if (!d.moved) {
         d.moved = true;
-        // freeze every current position so nothing else shifts while these move
-        setSaved((prev) => ({ ...prev, ...positionsRef.current }));
+        // hold the moved factories' flow spots still while dragging, and save
+        // their tables (their unsaved siblings would otherwise re-flow)
+        setPin(d.pins);
+        setSaved((prev) => ({ ...prev, ...factoryPositions(Object.keys(d.starts)) }));
       }
       const s = viewRef.current.scale;
       setSaved((prev) => {
         const next = { ...prev };
         Object.entries(d.starts).forEach(([id, p]) => {
-          next[id] = { x: Math.round(p.x + dx / s), y: Math.round(p.y + dy / s) };
+          const c = d.pins[factoryOf(id)] ?? 0;
+          next[id] = { x: Math.round(p.x + dx / s - c), y: Math.round(p.y + dy / s) };
         });
         return next;
       });
@@ -1142,6 +1253,23 @@ export default function FactorySpaceView() {
     setPanning(false);
     setMarquee(null);
     if (!d) return;
+    if (d.type === "move" && d.moved) {
+      // where the tables were dropped stays put, but from now on it is measured
+      // from the flow spot of the rows they landed in
+      setSaved((prev) => {
+        const { cursors } = computeLayout(nodesRef.current, factoriesRef.current, prev, heightsRef.current, {});
+        const next = { ...prev };
+        Object.entries(d.pins).forEach(([f, c]) => {
+          const delta = c - (cursors[f] ?? 0);
+          if (!delta) return;
+          nodesRef.current.forEach((n) => {
+            if (n.factory === f && next[n.id]) next[n.id] = { ...next[n.id], x: next[n.id].x + delta };
+          });
+        });
+        return next;
+      });
+      setPin({});
+    }
     if (d.type === "move" && !d.moved && d.removeOnClick) {
       const next = new Set(selectedRef.current);
       next.delete(d.clickedId);
@@ -1214,7 +1342,7 @@ export default function FactorySpaceView() {
       const stepPx = e.shiftKey ? 50 : 10;
       const ids = [...selectedRef.current];
       setSaved((prev) => {
-        const next = { ...prev, ...positionsRef.current };
+        const next = { ...prev, ...factoryPositions(ids) };
         ids.forEach((id) => {
           const p = next[id];
           if (p) next[id] = { x: p.x + dir[0] * stepPx, y: p.y + dir[1] * stepPx };
@@ -1240,13 +1368,13 @@ export default function FactorySpaceView() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [clearSelection, setSaved]);
+  }, [clearSelection, factoryPositions]);
 
   // one factory back to its default slot; every other table stays where it is
   const resetFactory = (factory) => {
     const ids = nodesRef.current.filter((n) => n.factory === factory).map((n) => n.id);
     setSaved((prev) => {
-      const next = { ...prev, ...positionsRef.current };
+      const next = { ...prev };
       ids.forEach((id) => delete next[id]);
       return next;
     });
