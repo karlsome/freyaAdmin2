@@ -594,9 +594,12 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
       {columns.map((c, i) => <col key={i} style={c.width ? { width: c.width } : undefined} />)}
     </colgroup>
   );
-  const pad = (i) => `${i === 0 ? "pl-3" : ""} ${i === columns.length - 1 ? "pr-3" : "pr-1"}`;
+  const pad = (i) => `${i === 0 ? "pl-3" : "pl-1.5"} ${i === columns.length - 1 ? "pr-3" : "pr-1.5"}`;
   // greyed day columns (no production that day) and separators around the day block
-  const colCls = (c) => `${c.dim ? "bg-[var(--surface-subtle)]" : ""} ${c.sepLeft ? "border-l border-[var(--border)]" : ""}`;
+  const colCls = (c, i) =>
+    `${c.dim ? "bg-[var(--surface-subtle)]" : ""} ${i > 0 ? "border-l" : ""} ${
+      c.sepLeft ? "border-l-[color:var(--border-strong,var(--border))]" : "border-l-[color:var(--border)]"
+    }`;
   return (
     <div className="mb-2">
       <div>
@@ -607,7 +610,7 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
               {columns.map((c, i) => {
                 const active = sort?.key === c.sortKey;
                 return (
-                  <th key={i} className={`font-semibold ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c)}`}>
+                  <th key={i} className={`font-semibold border-b border-b-[color:var(--border-strong,var(--border))] ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c, i)}`}>
                     <button
                       type="button"
                       data-no-drag
@@ -646,7 +649,7 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                   <td
                     key={i}
                     title={c.title ? c.title(r) : undefined}
-                    className={`truncate ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c)} ${c.cls ? c.cls(r) : ""}`}
+                    className={`truncate border-b border-b-[color:var(--border)] ${c.right ? "text-right" : "text-left"} ${pad(i)} ${colCls(c, i)} ${c.cls ? c.cls(r) : ""}`}
                   >
                     {c.cell(r)}
                   </td>
@@ -656,7 +659,7 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
           </tbody>
         </table>
       </div>
-      <table className="w-full table-fixed text-[11px] font-mono border-t border-[var(--border)]">
+      <table className="w-full table-fixed text-[11px] font-mono border-t-2 border-[color:var(--border-strong,var(--border))]">
         {colgroup}
         <tbody>
           <tr className="font-bold text-[var(--text-primary)]" style={{ height: ROW_H + 2 }}>
@@ -667,7 +670,7 @@ function NodeTable({ columns, rows: rawRows, sumCells, matchedRows, activeRowKey
                   <td
                     key={i}
                     colSpan={cell.span}
-                    className={`truncate ${first === 0 ? "pl-3 text-left" : "text-right"} ${last ? "pr-3" : "pr-1"} ${colCls(columns[first] ?? {})} ${cell.cls ?? ""}`}
+                    className={`truncate ${first === 0 ? "pl-3 text-left" : "pl-1.5 text-right"} ${last ? "pr-3" : "pr-1.5"} ${colCls(columns[first] ?? {}, first)} ${cell.cls ?? ""}`}
                   >
                     {cell.value}
                   </td>
