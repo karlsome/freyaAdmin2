@@ -470,6 +470,8 @@ function addPlanNodes(byId, data, plan, daily, { planDays, planKind, today }) {
       return {
         key, sebanggo: p.sebanggo, hinban: p.hinban, source: p.source || "excel",
         required, made: madeTotal, due,
+        // made comes from every factory that pressed it when masterDB knows the part's 工場
+        madeAnyFactory: Boolean(plan.partFactory?.[key]),
         behind: Math.max(0, due - madeTotal), // late now
         lacking: Math.max(0, required - madeTotal), // left for the whole week(s)
         days,
@@ -826,6 +828,7 @@ const SpaceNode = memo(function SpaceNode({
           right: true,
           dim: dimDay(d),
           cell: (r) => (kind === "made" && future(d) ? "" : r.days?.[d]?.[kind] ? fmt(r.days[d][kind]) : ""),
+          ...(kind === "made" ? { onCell: (r) => (!future(d) && r.days?.[d]?.made ? () => onOpenDay(node, r, d) : null), cellTitle: L("openDay") } : {}),
           cls: (r) => {
             const v = r.days?.[d];
             if (kind === "req" && future(d)) return "text-[var(--text-muted)]";
@@ -863,7 +866,7 @@ const SpaceNode = memo(function SpaceNode({
           ...days.map((d, i) => dayCol(d, i, "req")),
           { ...reqGroup, label: daily ? L("total") : L("required"), sortKey: "required", sepLeft: !daily, numeric: true, width: 70, right: true, cell: (r) => fmt(r.required), cls: () => "font-bold text-[var(--text-primary)]" },
           ...days.map((d, i) => dayCol(d, i, "made")),
-          { ...madeGroup, label: daily ? L("total") : L("made"), sortKey: "made", sepLeft: !daily, numeric: true, width: 66, right: true, cell: (r) => fmt(r.made), cls: () => "font-bold text-[var(--text-primary)]" },
+          { ...madeGroup, label: daily ? L("total") : L("made"), sortKey: "made", sepLeft: !daily, numeric: true, width: 66, right: true, cell: (r) => fmt(r.made), cls: () => "font-bold text-[var(--text-primary)]", onCell: (r) => (r.made ? () => onOpenDay(node, r, null) : null), cellTitle: L("openTotal") },
           { label: L("behind"), sortKey: "behind", sepLeft: true, numeric: true, width: 66, right: true, cell: (r) => fmt(r.behind), cls: (r) => lackCls(r.behind), title: () => L("behindTitle") },
           { label: L("leftShort"), sortKey: "lacking", numeric: true, width: 70, right: true, cell: (r) => fmt(r.lacking), cls: (r) => (r.lacking > 0 ? "font-bold text-amber-600" : lackCls(0)), title: () => L("leftTitle") },
         ];
@@ -2052,16 +2055,20 @@ export default function FactorySpaceView() {
   }, [dayTarget, recordDetail, productPeek]);
   const onOpenDay = useCallback(
     (node, row, date) => {
-      const meta = PROCESS_META[node.process];
+      const plan = node.kind === "plan";
+      const meta = PROCESS_META[plan ? "pressDB" : node.process];
+      const planTo = node.planDays?.length ? node.planDays[node.planDays.length - 1] : range.to;
       setDayTarget({
         factory: node.factory,
-        process: node.process,
+        process: plan ? "pressDB" : node.process,
         processLabel: meta ? (isJa ? meta.ja : meta.en) : node.process,
+        anyFactory: plan && Boolean(row.madeAnyFactory),
         sebanggo: row.sebanggo,
         hinban: row.hinban,
         labelHinban: row.labelHinban,
         // a day cell -> that date; a Total cell -> the whole range
-        ...(date ? { date } : { from: range.from, to: range.to }),
+        // (Required vs made: its own weeks / month, made up to today)
+        ...(date ? { date } : plan ? { from: node.planDays?.[0] ?? range.from, to: planTo > node.today ? node.today : planTo } : { from: range.from, to: range.to }),
         psa: node.kind === "psa",
       });
     },

@@ -22,7 +22,8 @@ const hhmm = (v) => {
 };
 const md = (s) => (s && s.length >= 10 ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : "");
 
-// target: { factory, process, processLabel, sebanggo, hinban, labelHinban, psa,
+// target: { factory, process, processLabel, sebanggo, hinban, labelHinban, psa, anyFactory
+//           (Required vs made: the part's press records from every factory),
 //           date (one day) | from + to (a range, for a Total cell) }
 export default function DayRecordsModal({ target, isJa, onClose, onOpenRecord }) {
   const L = (en, ja) => (isJa ? ja : en);
@@ -40,7 +41,7 @@ export default function DayRecordsModal({ target, isJa, onClose, onOpenRecord })
       : query(
           "submittedDB",
           target.process,
-          { 工場: target.factory, 背番号: target.sebanggo ?? null, 品番: target.hinban ?? null, Date: dateMatch },
+          { ...(target.anyFactory ? {} : { 工場: target.factory }), 背番号: target.sebanggo ?? null, 品番: target.hinban ?? null, Date: dateMatch },
           { sort: { Date: 1, Time_start: 1 }, limit: 2000 }
         );
     req
@@ -170,7 +171,7 @@ export default function DayRecordsModal({ target, isJa, onClose, onOpenRecord })
                               </>
                             ) : (
                               <>
-                                <td className={cell}>{r["設備"] || "—"}</td>
+                                <td className={cell}>{target.anyFactory && r["工場"] && r["工場"] !== target.factory ? `${r["工場"]} · ` : ""}{r["設備"] || "—"}</td>
                                 <td className={cell}>{r.Worker_Name || "—"}</td>
                                 <td className={`${cell} freya-tabular`}>{r.Time_start || "—"}–{r.Time_end || ""}</td>
                                 <td className={`${cell} freya-tabular text-right font-semibold text-[var(--text-primary)]`}>{num(r.Total)}</td>
