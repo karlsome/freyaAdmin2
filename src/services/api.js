@@ -276,6 +276,18 @@ export async function fetchProductionData(factoryName, date) {
   }
 }
 
+// ─── Factory List "Space view" summary (per factory / process / 背番号) ───────
+export async function fetchFactorySpaceSummary(from, to) {
+  const key = `spaceSummary_${from}_${to}`;
+  const cached = _getCached(key, SENSOR_TTL);
+  if (cached) return cached;
+  const data = await _getJson(
+    `api/factory/space-summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`
+  );
+  _setCache(key, data);
+  return data;
+}
+
 // ─── First Factory (PSA Process) Production Data ─────────────────────────────
 export async function fetchFirstFactoryProduction(date) {
   const key = `firstFactoryProd_${date}`;
