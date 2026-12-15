@@ -7,22 +7,20 @@ import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf } from "../../utils/fa
 // A free canvas (pan / zoom) with one table per factory × process. Tables can be
 // dragged anywhere; positions and the camera are kept in this browser only.
 
-const LAYOUT_KEY = "freya.factorySpace.layout.v2";
+const LAYOUT_KEY = "freya.factorySpace.layout.v3";
 const VIEW_KEY = "freya.factorySpace.view.v1";
 
 const NODE_W = 400;
-const COL_GAP = 220;
+const COL_GAP = 220; // between factories
+const PROC_GAP = 40; // between process tables of one factory
 const GROUP_PAD = 28; // space between a factory's title and its tables
 const GROUP_HEAD = 96; // title area above the tables
-const ROW_GAP = 40;
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 2.5;
 const FOCUS_SCALE = 1.1;
 const ANIM_MS = 360;
-const MAX_ROWS = 12;
 const ROW_H = 26;
 const HEADER_H = 24;
-const EXPANDED_KEY = "freya.factorySpace.expanded.v1";
 
 const PROCESS_ORDER = ["pressDB", "SRSDB", "slitDB", "kensaDB", "firstFactoryProduction"];
 const PROCESS_META = {
@@ -58,14 +56,15 @@ const TEXT = {
   meters: ["Meters", "メートル"],
   labelHinban: ["Label", "ラベル"],
   sum: ["Total", "合計"],
-  hint: ["Drag empty space to pan · Ctrl/⌘ + scroll or pinch to zoom · drag a table to move it · drag a factory title to move the whole factory", "空白をドラッグで移動・Ctrl/⌘ + スクロールでズーム・表をドラッグで配置・工場名をドラッグで工場ごと移動"],
+  hint: ["Scroll: zoom · Middle-drag or Space + drag: pan · Click: select (Shift adds) · Drag on empty space: select several · Drag a table: move selection · Arrow keys: nudge · Drag a factory title: move the factory", "スクロール: ズーム・中ボタン / Space + ドラッグ: 移動・クリック: 選択 (Shift で追加)・空白をドラッグ: 範囲選択・表をドラッグ: 選択中を移動・矢印キー: 微調整・工場名をドラッグ: 工場ごと移動"],
   loadError: ["Could not load data", "データを読み込めませんでした"],
-  expand: ["Show all rows", "全行を表示"],
   export: ["Export", "エクスポート"],
   exporting: ["Exporting", "出力中"],
   exportNote: ["All tables in the selected period", "選択期間のすべての表"],
   exportFailed: ["Export failed", "エクスポートに失敗しました"],
-  collapse: ["Show fewer rows", "行を折りたたむ"],
+  exportNoteSelected: ["Selected tables only ({n})", "選択中の表のみ ({n} 件)"],
+  selected: ["{n} selected", "{n} 件選択中"],
+  clearSelection: ["Clear (Esc)", "解除 (Esc)"],
 };
 
 // 小瀬 -> 小瀬工場; names already ending in 工場 or in latin letters (SCNA, NFH) stay as they are
@@ -113,10 +112,9 @@ function rateClass(rate) {
   if (rate >= 1) return "text-amber-600 dark:text-amber-400";
   return "text-emerald-600 dark:text-emerald-400";
 }
-function estimateHeight(node, expanded = false) {
+function estimateHeight(node) {
   if (node.kind === "empty") return 90;
-  const shown = expanded ? node.rows.length : Math.min(node.rows.length, MAX_ROWS);
-  return 140 + shown * ROW_H;
+  return 140 + node.rows.length * ROW_H;
 }
 
 // Turn the API response into nodes, one per factory × process (+ one empty node
@@ -199,31 +197,40 @@ function buildNodes(data, masterFactories) {
   return { nodes, factories };
 }
 
-// Saved positions win. A node without one goes under its factory's other tables,
-// or into its factory's default column.
+// Saved positions win. Otherwise a factory's process tables sit side by side, and
+// factories follow each other left to right. A new table of a factory that was
+// already arranged goes to the right of that factory's tables.
 function computeLayout(nodes, factories, saved) {
   const pos = {};
-  const colIndex = new Map(factories.map((f, i) => [f, i]));
-  const bottomByFactory = new Map();
-  const xByFactory = new Map();
-
+  const byFactory = new Map(factories.map((f) => [f, []]));
   nodes.forEach((n) => {
-    const s = saved[n.id];
-    if (s) {
-      pos[n.id] = { x: s.x, y: s.y };
-      const bottom = s.y + estimateHeight(n);
-      bottomByFactory.set(n.factory, Math.max(bottomByFactory.get(n.factory) ?? -Infinity, bottom));
-      if (!xByFactory.has(n.factory)) xByFactory.set(n.factory, s.x);
-    }
+    if (!byFactory.has(n.factory)) byFactory.set(n.factory, []);
+    byFactory.get(n.factory).push(n);
   });
-  nodes.forEach((n) => {
-    if (pos[n.id]) return;
-    const x = xByFactory.has(n.factory) ? xByFactory.get(n.factory) : (colIndex.get(n.factory) ?? 0) * (NODE_W + COL_GAP);
-    const prevBottom = bottomByFactory.get(n.factory);
-    const y = prevBottom == null || prevBottom === -Infinity ? 0 : prevBottom + ROW_GAP;
-    pos[n.id] = { x, y };
-    xByFactory.set(n.factory, x);
-    bottomByFactory.set(n.factory, y + estimateHeight(n));
+
+  let cursorX = 0;
+  byFactory.forEach((own) => {
+    if (own.length === 0) return;
+    const savedOwn = own.filter((n) => saved[n.id]);
+    let x;
+    let y;
+    if (savedOwn.length) {
+      x = Math.max(...savedOwn.map((n) => saved[n.id].x)) + NODE_W + PROC_GAP;
+      y = Math.min(...savedOwn.map((n) => saved[n.id].y));
+    } else {
+      x = cursorX;
+      y = 0;
+    }
+    own.forEach((n) => {
+      if (saved[n.id]) {
+        pos[n.id] = { x: saved[n.id].x, y: saved[n.id].y };
+      } else {
+        pos[n.id] = { x, y };
+        x += NODE_W + PROC_GAP;
+      }
+    });
+    // default slot for the next factory, whether or not this one was moved
+    cursorX += own.length * (NODE_W + PROC_GAP) - PROC_GAP + COL_GAP;
   });
   return pos;
 }
@@ -244,24 +251,9 @@ function findMatches(nodes, query) {
   return out;
 }
 
-// Scroll a row into the middle of its table's own scroll area (not the page).
-function findRowEl(container, nodeId, rowKey) {
-  const nodeEl = container?.querySelector(`[data-space-node="${CSS.escape(nodeId)}"]`);
-  return nodeEl ? [...nodeEl.querySelectorAll("[data-space-row]")].find((r) => r.getAttribute("data-space-row") === rowKey) : null;
-}
-function scrollRowIntoTable(rowEl) {
-  const scroller = rowEl?.closest("[data-space-scroll]");
-  if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
-  const sr = scroller.getBoundingClientRect();
-  const rr = rowEl.getBoundingClientRect();
-  const vs = sr.width / scroller.offsetWidth || 1;
-  const rowTop = (rr.top - sr.top) / vs + scroller.scrollTop;
-  scroller.scrollTop = Math.max(0, rowTop - scroller.clientHeight / 2 + ROW_H / 2);
-}
-
 // ─── One table on the canvas ──────────────────────────────────────────────────
 const SpaceNode = memo(function SpaceNode({
-  node, x, y, z, color, dimmed, highlighted, matchedRows, activeRowKey, isJa, onMeasure, expanded, onToggleExpand,
+  node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure,
 }) {
   const ref = useRef(null);
   const L = (k) => TEXT[k][isJa ? 1 : 0];
@@ -280,8 +272,12 @@ const SpaceNode = memo(function SpaceNode({
     <div
       ref={ref}
       data-space-node={node.id}
-      className={`absolute left-0 top-0 rounded-[8px] border bg-[var(--surface)] shadow-sm cursor-grab active:cursor-grabbing select-none transition-[opacity,box-shadow] duration-200 ${
-        highlighted ? "border-amber-500 ring-2 ring-amber-400/50" : "border-[var(--border)] hover:border-[var(--border-strong)]"
+      className={`absolute left-0 top-0 rounded-[8px] border bg-[var(--surface)] shadow-sm select-none transition-[opacity,box-shadow] duration-200 ${
+        selected
+          ? "border-blue-500 ring-[3px] ring-blue-500/40"
+          : highlighted
+            ? "border-amber-500 ring-2 ring-amber-400/50"
+            : "border-[var(--border)] hover:border-[var(--border-strong)]"
       }`}
       style={{ transform: `translate(${x}px, ${y}px)`, width: NODE_W, zIndex: z, opacity: dimmed ? 0.28 : 1 }}
     >
@@ -300,17 +296,6 @@ const SpaceNode = memo(function SpaceNode({
           <span className="ml-auto text-[10px] font-mono text-[var(--text-muted)]">
             {node.rows.length} {L("parts")}
           </span>
-        )}
-        {node.rows.length > MAX_ROWS && (
-          <button
-            type="button"
-            data-no-drag
-            title={expanded ? L("collapse") : L("expand")}
-            onClick={() => onToggleExpand(node.id)}
-            className="inline-flex h-5 w-5 items-center justify-center rounded-[4px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-          >
-            <span className="material-symbols-outlined" style={{ fontSize: 15 }}>{expanded ? "unfold_less" : "unfold_more"}</span>
-          </button>
         )}
       </div>
 
@@ -344,7 +329,6 @@ const SpaceNode = memo(function SpaceNode({
               { value: fmt(node.sum.ng) },
               { value: `${rateOf(node.sum.ng, node.sum.total).toFixed(2)}%`, cls: rateClass(rateOf(node.sum.ng, node.sum.total)) },
             ]}
-            expanded={expanded}
             matchedRows={matchedRows}
             activeRowKey={activeRowKey}
           />
@@ -373,7 +357,6 @@ const SpaceNode = memo(function SpaceNode({
               { value: fmt(node.sum.completed) },
               { value: fmt(node.sum.meters) },
             ]}
-            expanded={expanded}
             matchedRows={matchedRows}
             activeRowKey={activeRowKey}
           />
@@ -383,7 +366,7 @@ const SpaceNode = memo(function SpaceNode({
   );
 });
 
-function NodeTable({ columns, rows, sumCells, expanded, matchedRows, activeRowKey }) {
+function NodeTable({ columns, rows, sumCells, matchedRows, activeRowKey }) {
   const colgroup = (
     <colgroup>
       {columns.map((c, i) => <col key={i} style={c.width ? { width: c.width } : undefined} />)}
@@ -392,14 +375,10 @@ function NodeTable({ columns, rows, sumCells, expanded, matchedRows, activeRowKe
   const pad = (i) => `${i === 0 ? "pl-3" : ""} ${i === columns.length - 1 ? "pr-3" : "pr-1"}`;
   return (
     <div className="mb-2">
-      <div
-        data-space-scroll
-        className="relative overflow-y-auto overscroll-contain"
-        style={{ maxHeight: expanded ? undefined : HEADER_H + ROW_H * MAX_ROWS }}
-      >
+      <div>
         <table className="w-full table-fixed text-[11px] font-mono">
           {colgroup}
-          <thead className="sticky top-0 z-[1] bg-[var(--surface)]">
+          <thead>
             <tr className="text-[9px] uppercase tracking-wider text-[var(--text-muted)]" style={{ height: HEADER_H }}>
               {columns.map((c, i) => (
                 <th key={i} className={`font-semibold ${c.right ? "text-right" : "text-left"} ${pad(i)}`}>{c.label}</th>
@@ -515,16 +494,16 @@ export default function FactorySpaceView() {
     heightsRef.current[id] = h;
     setHeights((prev) => (prev[id] === h ? prev : { ...prev, [id]: h }));
   }, []);
-  const [expandedIds, setExpandedIds] = useState(() => new Set(readJson(EXPANDED_KEY, [])));
-  const toggleExpand = useCallback((id) => {
-    setExpandedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      writeJson(EXPANDED_KEY, [...next]);
-      return next;
-    });
-  }, []);
+  // selection (table ids)
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const selectedRef = useRef(selectedIds);
+
+  // keep the layout in this browser (debounced; covers drags and arrow-key nudges)
+  useEffect(() => {
+    const t = setTimeout(() => writeJson(LAYOUT_KEY, saved), 300);
+    return () => clearTimeout(t);
+  }, [saved]);
+
   const [zOrder, setZOrder] = useState({});
   const zCounter = useRef(1);
 
@@ -536,7 +515,8 @@ export default function FactorySpaceView() {
     positionsRef.current = positions;
     nodesRef.current = nodes;
     viewRef.current = view;
-  }, [positions, nodes, view]);
+    selectedRef.current = selectedIds;
+  }, [positions, nodes, view, selectedIds]);
   const [animating, setAnimating] = useState(false);
   const animTimer = useRef(null);
   const hadSavedView = useRef(readJson(VIEW_KEY, null) != null);
@@ -589,37 +569,26 @@ export default function FactorySpaceView() {
     return () => cancelAnimationFrame(id);
   }, [result.data, fitAll]);
 
-  // wheel: pan, or zoom with Ctrl/⌘ (trackpad pinch sends ctrlKey)
+  // wheel / two-finger scroll / pinch: zoom at the cursor
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return undefined;
     const onWheel = (e) => {
-      const scroller = e.target.closest?.("[data-space-scroll]");
-      if (scroller && !(e.ctrlKey || e.metaKey) && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
-        const canDown = scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1;
-        const canUp = scroller.scrollTop > 0;
-        if ((e.deltaY > 0 && canDown) || (e.deltaY < 0 && canUp)) return; // native table scroll
-      }
       e.preventDefault();
       clearTimeout(animTimer.current);
       setAnimating(false);
       const v = viewRef.current;
-      if (e.ctrlKey || e.metaKey) {
-        const rect = el.getBoundingClientRect();
-        const px = e.clientX - rect.left;
-        const py = e.clientY - rect.top;
-        const scale = clamp(v.scale * Math.exp(-e.deltaY * 0.01), MIN_SCALE, MAX_SCALE);
-        const k = scale / v.scale;
-        const next = { scale, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
-        viewRef.current = next;
-        setView(next);
-      } else {
-        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
-        const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
-        const next = { ...v, x: v.x - dx, y: v.y - dy };
-        viewRef.current = next;
-        setView(next);
-      }
+      const rect = el.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY; // Firefox reports lines
+      // pinch (ctrlKey) sends small deltas; a mouse notch is ~100
+      const speed = e.ctrlKey ? 0.01 : 0.0015;
+      const scale = clamp(v.scale * Math.exp(-dy * speed), MIN_SCALE, MAX_SCALE);
+      const k = scale / v.scale;
+      const next = { scale, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
+      viewRef.current = next;
+      setView(next);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -636,42 +605,96 @@ export default function FactorySpaceView() {
     animateTo({ scale, x: px - (px - v.x) * k, y: py - (py - v.y) * k });
   }, [animateTo]);
 
-  // pointer: drag a table, or pan on empty space
+  // ── pointer ──
+  // middle-drag or Space + left-drag: pan
+  // left on a table: select it (Shift / ⌘ adds or removes), drag moves every selected table
+  // left on empty space: click clears the selection, drag draws a selection box
+  // left on a factory title: drag moves that whole factory
   const drag = useRef(null);
+  const spaceHeld = useRef(false);
+  const [spaceDown, setSpaceDown] = useState(false);
   const [panning, setPanning] = useState(false);
+  const [marquee, setMarquee] = useState(null); // screen rect inside the canvas
+  const DRAG_THRESHOLD = 4;
+
+  const bringToFront = (ids) => {
+    zCounter.current += 1;
+    const z = zCounter.current;
+    setZOrder((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, z])) }));
+  };
+
+  const startMove = (ids, e) => {
+    const starts = Object.fromEntries(ids.map((id) => [id, positionsRef.current[id]]).filter(([, p]) => p));
+    drag.current = { ...drag.current, type: "move", starts, sx: e.clientX, sy: e.clientY, moved: false };
+  };
 
   const onPointerDown = (e) => {
-    if (e.button !== 0) return;
-    if (e.target.closest("[data-no-drag]")) return;
-    const scroller = e.target.closest("[data-space-scroll]");
-    if (scroller && e.target === scroller && e.nativeEvent.offsetX > scroller.clientWidth) return; // scrollbar
-    const nodeEl = e.target.closest("[data-space-node]");
-    const groupEl = e.target.closest("[data-space-group]");
-    e.preventDefault();
+    const el = containerRef.current;
+    const isMiddle = e.button === 1;
+    const isLeft = e.button === 0;
+    if (!isMiddle && !isLeft) return;
+    e.preventDefault(); // no text selection, no middle-click autoscroll
     clearTimeout(animTimer.current);
     setAnimating(false);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // capture is a nicety (keeps the drag when the cursor leaves the canvas)
+    }
+
+    if (isMiddle || spaceHeld.current) {
+      drag.current = { type: "pan", sx: e.clientX, sy: e.clientY, ox: viewRef.current.x, oy: viewRef.current.y };
+      setPanning(true);
+      return;
+    }
+
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    const groupEl = e.target.closest("[data-space-group]");
+    const nodeEl = e.target.closest("[data-space-node]");
+
     if (groupEl) {
       const factory = groupEl.getAttribute("data-space-group");
       const ids = nodesRef.current.filter((n) => n.factory === factory).map((n) => n.id);
-      const starts = Object.fromEntries(ids.map((id) => [id, positionsRef.current[id]]));
-      setSaved((prev) => ({ ...prev, ...positionsRef.current }));
-      zCounter.current += 1;
-      const z = zCounter.current;
-      setZOrder((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, z])) }));
-      drag.current = { type: "group", starts, sx: e.clientX, sy: e.clientY };
-    } else if (nodeEl) {
-      const id = nodeEl.getAttribute("data-space-node");
-      const start = positionsRef.current[id];
-      // freeze every current position so nothing else shifts while this one moves
-      setSaved((prev) => ({ ...prev, ...positionsRef.current }));
-      zCounter.current += 1;
-      setZOrder((z) => ({ ...z, [id]: zCounter.current }));
-      drag.current = { type: "node", id, sx: e.clientX, sy: e.clientY, ox: start.x, oy: start.y };
-    } else {
-      drag.current = { type: "pan", sx: e.clientX, sy: e.clientY, ox: viewRef.current.x, oy: viewRef.current.y };
-      setPanning(true);
+      bringToFront(ids);
+      drag.current = {};
+      startMove(ids, e);
+      return;
     }
+
+    if (nodeEl) {
+      const id = nodeEl.getAttribute("data-space-node");
+      const current = selectedRef.current;
+      let next = current;
+      let removeOnClick = false;
+      if (additive) {
+        if (current.has(id)) removeOnClick = true; // toggled off on release if not dragged
+        else next = new Set([...current, id]);
+      } else if (!current.has(id)) {
+        next = new Set([id]);
+      }
+      if (next !== current) {
+        selectedRef.current = next;
+        setSelectedIds(next);
+      }
+      const ids = [...next];
+      bringToFront(ids);
+      drag.current = { removeOnClick, clickedId: id, additive };
+      startMove(ids, e);
+      return;
+    }
+
+    // empty space: selection box
+    const rect = el.getBoundingClientRect();
+    drag.current = {
+      type: "marquee",
+      ox: e.clientX - rect.left,
+      oy: e.clientY - rect.top,
+      sx: e.clientX,
+      sy: e.clientY,
+      additive,
+      base: additive ? new Set(selectedRef.current) : new Set(),
+      moved: false,
+    };
   };
 
   const onPointerMove = (e) => {
@@ -681,7 +704,16 @@ export default function FactorySpaceView() {
     const dy = e.clientY - d.sy;
     if (d.type === "pan") {
       setView((v) => ({ ...v, x: d.ox + dx, y: d.oy + dy }));
-    } else if (d.type === "group") {
+      return;
+    }
+    if (!d.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+
+    if (d.type === "move") {
+      if (!d.moved) {
+        d.moved = true;
+        // freeze every current position so nothing else shifts while these move
+        setSaved((prev) => ({ ...prev, ...positionsRef.current }));
+      }
       const s = viewRef.current.scale;
       setSaved((prev) => {
         const next = { ...prev };
@@ -690,9 +722,31 @@ export default function FactorySpaceView() {
         });
         return next;
       });
-    } else {
-      const s = viewRef.current.scale;
-      setSaved((prev) => ({ ...prev, [d.id]: { x: Math.round(d.ox + dx / s), y: Math.round(d.oy + dy / s) } }));
+      return;
+    }
+
+    if (d.type === "marquee") {
+      d.moved = true;
+      const rect = containerRef.current.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      const box = { x: Math.min(d.ox, cx), y: Math.min(d.oy, cy), w: Math.abs(cx - d.ox), h: Math.abs(cy - d.oy) };
+      setMarquee(box);
+      // tables touching the box (world coordinates)
+      const v = viewRef.current;
+      const wx1 = (box.x - v.x) / v.scale;
+      const wy1 = (box.y - v.y) / v.scale;
+      const wx2 = (box.x + box.w - v.x) / v.scale;
+      const wy2 = (box.y + box.h - v.y) / v.scale;
+      const next = new Set(d.base);
+      nodesRef.current.forEach((n) => {
+        const p = positionsRef.current[n.id];
+        if (!p) return;
+        const h = heightsRef.current[n.id] ?? estimateHeight(n);
+        if (p.x < wx2 && p.x + NODE_W > wx1 && p.y < wy2 && p.y + h > wy1) next.add(n.id);
+      });
+      selectedRef.current = next;
+      setSelectedIds(next);
     }
   };
 
@@ -700,13 +754,81 @@ export default function FactorySpaceView() {
     const d = drag.current;
     drag.current = null;
     setPanning(false);
-    if (d?.type === "node" || d?.type === "group") {
-      setSaved((prev) => {
-        writeJson(LAYOUT_KEY, prev);
-        return prev;
-      });
+    setMarquee(null);
+    if (!d) return;
+    if (d.type === "move" && !d.moved && d.removeOnClick) {
+      const next = new Set(selectedRef.current);
+      next.delete(d.clickedId);
+      selectedRef.current = next;
+      setSelectedIds(next);
+    }
+    if (d.type === "marquee" && !d.moved && !d.additive) {
+      const empty = new Set();
+      selectedRef.current = empty;
+      setSelectedIds(empty);
     }
   };
+
+  const clearSelection = useCallback(() => {
+    const empty = new Set();
+    selectedRef.current = empty;
+    setSelectedIds(empty);
+  }, []);
+
+  // keyboard: Space (hold) pans, arrows nudge the selection, Esc clears it
+  useEffect(() => {
+    const typing = () => {
+      const a = document.activeElement;
+      return a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable);
+    };
+    const onKeyDown = (e) => {
+      if (typing()) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (!spaceHeld.current) {
+          spaceHeld.current = true;
+          setSpaceDown(true);
+        }
+        return;
+      }
+      if (e.key === "Escape" && selectedRef.current.size) {
+        clearSelection();
+        return;
+      }
+      const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      const dir = dirs[e.key];
+      if (!dir || selectedRef.current.size === 0) return;
+      e.preventDefault();
+      const stepPx = e.shiftKey ? 50 : 10;
+      const ids = [...selectedRef.current];
+      setSaved((prev) => {
+        const next = { ...prev, ...positionsRef.current };
+        ids.forEach((id) => {
+          const p = next[id];
+          if (p) next[id] = { x: p.x + dir[0] * stepPx, y: p.y + dir[1] * stepPx };
+        });
+        return next;
+      });
+    };
+    const onKeyUp = (e) => {
+      if (e.code !== "Space") return;
+      if (!typing()) e.preventDefault(); // don't "press" a focused button
+      spaceHeld.current = false;
+      setSpaceDown(false);
+    };
+    const onBlur = () => {
+      spaceHeld.current = false;
+      setSpaceDown(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [clearSelection]);
 
   const resetLayout = () => {
     if (!window.confirm(L("resetConfirm"))) return;
@@ -737,7 +859,6 @@ export default function FactorySpaceView() {
       (r) => r.getAttribute("data-space-row") === m.rowKey
     );
     let rowY = p.y + 20;
-    scrollRowIntoTable(rowEl);
     if (nodeEl && rowEl) {
       const nr = nodeEl.getBoundingClientRect();
       const rr = rowEl.getBoundingClientRect();
@@ -760,15 +881,7 @@ export default function FactorySpaceView() {
       requestAnimationFrame(() => focusMatch(found[0]));
     } else {
       setActiveIndex(-1);
-      if (found.length > 1) {
-        fitBounds([...new Set(found.map((m) => m.nodeId))], { maxScale: FOCUS_SCALE });
-        // show each matching table's first matching row
-        requestAnimationFrame(() => {
-          const firstPerNode = new Map();
-          found.forEach((m) => { if (m.rowKey && !firstPerNode.has(m.nodeId)) firstPerNode.set(m.nodeId, m.rowKey); });
-          firstPerNode.forEach((rowKey, nodeId) => scrollRowIntoTable(findRowEl(containerRef.current, nodeId, rowKey)));
-        });
-      }
+      if (found.length > 1) fitBounds([...new Set(found.map((m) => m.nodeId))], { maxScale: FOCUS_SCALE });
     }
   }, [fitBounds, focusMatch]);
 
@@ -861,14 +974,16 @@ export default function FactorySpaceView() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(null);
   const [exportError, setExportError] = useState(null);
+  const selectedExisting = nodes.filter((n) => selectedIds.has(n.id) && n.kind !== "empty");
   const runExport = async (kind) => {
     setExportOpen(false);
+    const exportNodes = selectedExisting.length ? selectedExisting : nodes;
     setExporting(kind);
     setExportError(null);
     try {
-      if (kind === "csv") exportSpaceCsv(nodes, range);
-      if (kind === "xlsx") await exportSpaceExcel(nodes, range, factories);
-      if (kind === "pdf") await exportSpacePdf(nodes, range, factories, factoryColor);
+      if (kind === "csv") exportSpaceCsv(exportNodes, range);
+      if (kind === "xlsx") await exportSpaceExcel(exportNodes, range, factories);
+      if (kind === "pdf") await exportSpacePdf(exportNodes, range, factories, factoryColor);
     } catch (err) {
       console.error("Space view export failed:", err);
       setExportError(err.message || String(err));
@@ -980,7 +1095,9 @@ export default function FactorySpaceView() {
             <>
               <div className="fixed inset-0 z-40" onClick={() => setExportOpen(false)} />
               <div className="absolute right-0 top-9 z-50 w-56 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg">
-                <p className="px-2.5 pb-1 pt-1.5 text-[10px] text-[var(--text-muted)]">{L("exportNote")}</p>
+                <p className="px-2.5 pb-1 pt-1.5 text-[10px] text-[var(--text-muted)]">{selectedExisting.length
+                  ? L("exportNoteSelected").replace("{n}", selectedExisting.length)
+                  : L("exportNote")}</p>
                 {[
                   ["csv", "CSV", "description"],
                   ["xlsx", "Excel (.xlsx)", "table_chart"],
@@ -1011,10 +1128,11 @@ export default function FactorySpaceView() {
       <div
         ref={containerRef}
         onPointerDown={onPointerDown}
+        onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        className={`relative flex-1 min-h-[420px] overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface-subtle)] touch-none ${panning ? "cursor-grabbing" : "cursor-grab"}`}
+        className={`relative flex-1 min-h-[420px] overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface-subtle)] touch-none ${panning ? "cursor-grabbing [&_*]:!cursor-grabbing" : spaceDown ? "cursor-grab [&_*]:!cursor-grab" : "cursor-default"}`}
         style={{
           backgroundImage: "radial-gradient(var(--border-strong, var(--border)) 1px, transparent 1px)",
           backgroundSize: `${24 * view.scale}px ${24 * view.scale}px`,
@@ -1085,8 +1203,7 @@ export default function FactorySpaceView() {
                 activeRowKey={activeMatch?.nodeId === n.id ? activeMatch.rowKey : null}
                 isJa={isJa}
                 onMeasure={onMeasure}
-                expanded={expandedIds.has(n.id)}
-                onToggleExpand={toggleExpand}
+                selected={selectedIds.has(n.id)}
               />
             );
           })}
@@ -1106,6 +1223,32 @@ export default function FactorySpaceView() {
             </button>
           ))}
         </div>
+
+        {/* selection box */}
+        {marquee && (
+          <div
+            className="pointer-events-none absolute z-30 rounded-[2px] border border-blue-500 bg-blue-500/10"
+            style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+          />
+        )}
+
+        {/* selection count */}
+        {selectedIds.size > 0 && (
+          <div
+            className="absolute bottom-8 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-blue-500/40 bg-[var(--surface)] py-1 pl-3 pr-1 text-[11px] font-semibold text-[var(--text-primary)] shadow-sm"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <span className="h-2 w-2 rounded-full bg-blue-500" />
+            {L("selected").replace("{n}", selectedIds.size)}
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="rounded-full px-2 py-0.5 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            >
+              {L("clearSelection")}
+            </button>
+          </div>
+        )}
 
         {/* status */}
         {exportError && (
