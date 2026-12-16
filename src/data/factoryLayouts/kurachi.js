@@ -24,7 +24,7 @@ export const KURACHI_LAYOUT = {
   ncMachines: [
     { id: "NCC01", pos: toWorld(588, 1558), length: 5.4, depth: 1.8 },
     // Turned 90°: feed end + control pedestal face south (toward NCC01)
-    { id: "RPNC01", pos: toWorld(1244, 873), length: 3.2, depth: 2.0, rotationY: Math.PI / 2, cameraFrame: true, badgeHeight: 2.85 },
+    { id: "RPNC01", pos: toWorld(1244, 873), length: 3.2, depth: 2.0, rotationY: Math.PI / 2, beams: 2, cameraFrame: true, badgeHeight: 2.85 },
   ],
   // Other machines with an id (status from tablets / pressDB)
   otherMachines: [

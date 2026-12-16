@@ -1041,7 +1041,7 @@ function FactoryContents({
       ))}
 
       {/* NC Cutters (OZNC01-18 in 小瀬, AOL-1..5 in SCNA) */}
-      {(layout.ncMachines || []).map(({ id, pos, length, depth, rotationY }) => {
+      {(layout.ncMachines || []).map(({ id, pos, length, depth, rotationY, beams }) => {
         const m = machinesById[id];
         const spec = {
           ...(layout.defaultSpecs?.[id] || {}),
@@ -1060,6 +1060,7 @@ function FactoryContents({
             length={length}
             depth={depth}
             rotationY={rotationY || 0}
+            beams={beams || 1}
             status={status}
             cycle={m?.cycle ?? null}
             call={call}

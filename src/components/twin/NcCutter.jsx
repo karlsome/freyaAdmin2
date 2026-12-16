@@ -134,7 +134,86 @@ function Tube({ from, to, radius = 0.022 }) {
  * orange indicator lights, 1–2 white cutting heads, black tubular safety rails and a
  * control pedestal. The gantry and heads execute randomized, unsynchronized CNC toolpaths while running.
  */
-const NcCutter = memo(function NcCutter({ id, position, noOfHead = 1, tableLength = 1200, length, depth, rotationY = 0, status, selected, cycle, call, onSelect }) {
+/**
+ * Second gantry beam for double-beam cutters (RPNC01). Same look as the main gantry with one head;
+ * runs its own randomized toolpath on the far half of the bed while the machine is running.
+ */
+function SecondGantry({ id, D, minX, maxX, maxZ, running, off, callColor }) {
+  const restX = off ? maxX : minX + hashUnit(id, 7) * (maxX - minX);
+  const gantryRef = useRef();
+  const headRef = useRef();
+  const tipRef = useRef();
+  const lightMats = useRef([]);
+  const cncRef = useRef(null);
+  const phase = phaseFor(`${id}:beam2`);
+
+  useFrame(({ clock }, delta) => {
+    const t = clock.getElapsedTime();
+    const dt = Math.min(delta, 0.1);
+    const k = Math.min(1, dt * 4);
+    if (running) {
+      if (!cncRef.current) {
+        const x = gantryRef.current ? gantryRef.current.position.x : restX;
+        cncRef.current = { mode: "cutX", cmdX: x, cmdZ: 0, targetX: x, targetZ: 0, anchorX: x, anchorZ: 0, speedX: 0.25, speedZ: 0.3, ampX: 0.05, ampZ: 0.07, freqX: 5.5, freqZ: 6.5, cutting: true, nextAt: t + 0.4 + Math.random() * 1.5 };
+      }
+      const st = cncRef.current;
+      if (t >= st.nextAt) pickNextCncStep(st, t, minX, maxX, maxZ);
+      if (st.mode === "contour") {
+        st.cmdX = Math.max(minX, Math.min(maxX, st.anchorX + Math.sin(t * st.freqX + phase) * st.ampX));
+        st.cmdZ = Math.max(-maxZ, Math.min(maxZ, st.anchorZ + Math.cos(t * st.freqZ + phase) * st.ampZ));
+      } else {
+        st.cmdX = moveTowards(st.cmdX, st.targetX, st.speedX * dt);
+        st.cmdZ = moveTowards(st.cmdZ, st.targetZ, st.speedZ * dt);
+      }
+      const servo = Math.min(1, dt * 14);
+      if (gantryRef.current) gantryRef.current.position.x += (st.cmdX - gantryRef.current.position.x) * servo;
+      if (headRef.current) headRef.current.position.z += (st.cmdZ - headRef.current.position.z) * servo;
+    } else {
+      cncRef.current = null;
+      if (gantryRef.current) gantryRef.current.position.x += (restX - gantryRef.current.position.x) * k;
+      if (headRef.current) headRef.current.position.z += (0 - headRef.current.position.z) * k;
+    }
+    const cutting = running && (cncRef.current?.cutting ?? true);
+    const intensity = callColor
+      ? 2.8 + Math.sin(t * 9) * 1.6
+      : running
+        ? (cutting ? 2.4 : 1.5) + Math.sin(t * 6 + phase) * 0.55
+        : off ? 0.1 : 0.8;
+    lightMats.current.forEach((m) => { if (m) m.emissiveIntensity = intensity; });
+    if (tipRef.current) tipRef.current.scale.setScalar(cutting ? 1 : 0.001);
+  });
+
+  return (
+    <group ref={gantryRef} position={[restX, 0, 0]}>
+      {[-1, 1].map((side) => (
+        <group key={side} position={[0, 0.63, side * (D / 2 + 0.05)]}>
+          <mesh scale={[0.28, 0.44, 0.2]} geometry={BOX_GEO} material={MAT_CARRIAGE} />
+          <mesh position={[0, 0.08, side * 0.102]} scale={[0.1, 0.03, 0.005]} geometry={BOX_GEO}>
+            <meshStandardMaterial
+              ref={(m) => { lightMats.current[side > 0 ? 1 : 0] = m; }}
+              color={callColor || COLORS.light}
+              emissive={callColor || COLORS.light}
+              emissiveIntensity={off ? 0.1 : 0.8}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, 0.76, 0]} scale={[0.17, 0.13, D + 0.14]} geometry={BOX_GEO} material={MAT_BEAM} castShadow />
+      <mesh position={[0.1, 0.71, 0]} scale={[0.04, 0.04, D + 0.02]} geometry={BOX_GEO} material={MAT_RAIL} />
+      <group ref={headRef}>
+        <group position={[0.15, 0, 0]}>
+          <mesh position={[0, 0.62, 0]} scale={[0.1, 0.3, 0.12]} geometry={BOX_GEO} material={MAT_HEAD} />
+          <mesh position={[0, 0.8, 0]} scale={[0.11, 0.07, 0.13]} geometry={BOX_GEO} material={MAT_CAP} />
+          <mesh position={[0, 0.47, 0]} geometry={NOZZLE_GEO} material={MAT_NOZZLE} />
+          <mesh ref={tipRef} position={[0, 0.455, 0]} geometry={TIP_GEO} material={MAT_TIP} />
+        </group>
+      </group>
+    </group>
+  );
+}
+
+const NcCutter = memo(function NcCutter({ id, position, noOfHead = 1, tableLength = 1200, length, depth, rotationY = 0, beams = 1, status, selected, cycle, call, onSelect }) {
   const L = length || ncLengthFor(tableLength);
   const D = depth || NC_DEPTH;
   const heads = Math.max(1, Math.min(2, Number(noOfHead) || 1));
@@ -142,11 +221,13 @@ const NcCutter = memo(function NcCutter({ id, position, noOfHead = 1, tableLengt
   const phase = phaseFor(id);
 
   // Per-machine deterministic rest/initial coordinates so even idle or freshly-mounted machines never line up
-  const minX = -L * 0.14;
-  const maxX = L * 0.36;
+  // Double-beam machines split the bed: beam 1 works the feed half, beam 2 the far half
+  const doubleBeam = Number(beams) === 2;
+  const minX = doubleBeam ? -L * 0.24 : -L * 0.14;
+  const maxX = doubleBeam ? L * 0.04 : L * 0.36;
   const maxZ = D * 0.25;
   const gantryRestX = (status === "off" || status === "powerOff")
-    ? -L * 0.16
+    ? (doubleBeam ? -L * 0.24 : -L * 0.16)
     : minX + hashUnit(id, 1) * (maxX - minX);
   const initialStartX = running
     ? minX + hashUnit(id, 2) * (maxX - minX)
@@ -364,6 +445,19 @@ const NcCutter = memo(function NcCutter({ id, position, noOfHead = 1, tableLengt
             <mesh ref={tipRef} position={[-0.15, 0.455, 0]} geometry={TIP_GEO} material={MAT_TIP} />
           </group>
         </group>
+
+        {doubleBeam && (
+          <SecondGantry
+            id={id}
+            D={D}
+            minX={L * 0.14}
+            maxX={L * 0.44}
+            maxZ={maxZ}
+            running={running}
+            off={status === "off" || status === "powerOff"}
+            callColor={callColor}
+          />
+        )}
 
         {/* Back safety frame */}
         <Tube from={[L / 2 + 0.08, 0, -D / 2 - 0.06]} to={[L / 2 + 0.08, 1.0, -D / 2 - 0.06]} />
