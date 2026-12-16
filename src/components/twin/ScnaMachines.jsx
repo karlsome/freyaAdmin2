@@ -529,7 +529,7 @@ export const SrsMachine = memo(function SrsMachine({
  *     and overhanging top canopy with underslung fluorescent LED tube light.
  * Oriented along the Z axis (width = size[1]), facing -X toward the AOL machines.
  */
-export const KensaTable = memo(function KensaTable({ id, position, size = [1.3, 3.2], status = "off", selected = false, onSelect }) {
+export const KensaTable = memo(function KensaTable({ id, position, size = [1.3, 3.2], rotationY = 0, status = "off", selected = false, onSelect }) {
   const [d, w] = size;
   const halfW = w / 2;
   const halfD = d / 2;
@@ -540,6 +540,7 @@ export const KensaTable = memo(function KensaTable({ id, position, size = [1.3, 
   return (
     <group
       position={[position[0], 0, position[1]]}
+      rotation={[0, rotationY, 0]}
       onClick={onSelect ? (e) => { e.stopPropagation(); onSelect(id); } : undefined}
     >
       {/* Live status glow under the table (Kensa interactive IT1 / IT2) */}

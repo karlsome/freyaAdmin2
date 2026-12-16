@@ -134,9 +134,9 @@ function Tube({ from, to, radius = 0.022 }) {
  * orange indicator lights, 1–2 white cutting heads, black tubular safety rails and a
  * control pedestal. The gantry and heads execute randomized, unsynchronized CNC toolpaths while running.
  */
-const NcCutter = memo(function NcCutter({ id, position, noOfHead = 1, tableLength = 1200, status, selected, cycle, call, onSelect }) {
-  const L = ncLengthFor(tableLength);
-  const D = NC_DEPTH;
+const NcCutter = memo(function NcCutter({ id, position, noOfHead = 1, tableLength = 1200, length, depth, status, selected, cycle, call, onSelect }) {
+  const L = length || ncLengthFor(tableLength);
+  const D = depth || NC_DEPTH;
   const heads = Math.max(1, Math.min(2, Number(noOfHead) || 1));
   const running = status === "running";
   const phase = phaseFor(id);

@@ -6,6 +6,7 @@ import { Html } from "./HtmlOverlay";
 import NcCutter from "./NcCutter";
 import ManasMachine from "./ManasMachine";
 import { PsaMachine, SrsMachine, KensaTable } from "./ScnaMachines";
+import { SewingMachine, LaserCutter, CameraFrame, ClickerPress } from "./KurachiMachines";
 import KensaBadge from "./KensaBadge";
 import { kensaStatus, kensaTodayFor } from "./kensaLive";
 import SensorMarker from "./SensorMarker";
@@ -995,6 +996,11 @@ function FactoryContents({
 
   const psaMachines = layout.psaMachines || [];
   const srsMachines = layout.srsMachines || [];
+  const otherMachines = layout.otherMachines || [];
+  const ncSize = (nc, m) => {
+    const tableLength = m?.tableLength || layout.defaultSpecs?.[nc.id]?.tableLength || 1200;
+    return { length: nc.length || ncLengthFor(tableLength), depth: nc.depth || NC_DEPTH };
+  };
 
   return (
     <>
@@ -1016,6 +1022,7 @@ function FactoryContents({
           id={kt.machine}
           position={kt.pos}
           size={kt.size}
+          rotationY={kt.rotationY || 0}
           status={kt.machine ? kensaStatus(liveMachines[kt.machine], callsByMachine[kt.machine]) : "off"}
           selected={Boolean(kt.machine) && selectedId === kt.machine}
           onSelect={kt.machine ? onSelect : undefined}
@@ -1034,7 +1041,7 @@ function FactoryContents({
       ))}
 
       {/* NC Cutters (OZNC01-18 in 小瀬, AOL-1..5 in SCNA) */}
-      {(layout.ncMachines || []).map(({ id, pos }) => {
+      {(layout.ncMachines || []).map(({ id, pos, length, depth }) => {
         const m = machinesById[id];
         const spec = {
           ...(layout.defaultSpecs?.[id] || {}),
@@ -1050,6 +1057,8 @@ function FactoryContents({
             position={pos}
             noOfHead={spec.noOfHead || 1}
             tableLength={spec.tableLength || 1200}
+            length={length}
+            depth={depth}
             status={status}
             cycle={m?.cycle ?? null}
             call={call}
@@ -1058,6 +1067,46 @@ function FactoryContents({
           />
         );
       })}
+
+      {/* RPNC01 camera CNC: overhead camera frame on top of its cutter */}
+      {(layout.ncMachines || []).filter((nc) => nc.cameraFrame).map((nc) => {
+        const { length, depth } = ncSize(nc, machinesById[nc.id]);
+        return <StaticGroup key={`camframe-${nc.id}`}><CameraFrame position={nc.pos} length={length} depth={depth} /></StaticGroup>;
+      })}
+
+      {/* 倉知 RPSW sewing line + ALC02 laser */}
+      {otherMachines.map((om) => {
+        const m = machinesById[om.id];
+        const Model = om.kind === "laser" ? LaserCutter : SewingMachine;
+        return (
+          <Model
+            key={om.id}
+            id={om.id}
+            position={om.pos}
+            length={om.length}
+            depth={om.depth}
+            rotationY={om.rotationY || 0}
+            status={effectiveStatus(m)}
+            cycle={m?.cycle ?? null}
+            call={callsByMachine[om.id] || null}
+            selected={selectedId === om.id}
+            onSelect={onSelect}
+          />
+        );
+      })}
+
+      {/* Decorative props (倉知 clicker press) */}
+      {(layout.props || []).map((p, i) => (
+        <group key={`prop-${i}`}>
+          <StaticGroup>
+            {p.kind === "clicker" && <ClickerPress position={p.pos} rotationY={p.rotationY || 0} />}
+          </StaticGroup>
+          {p.labelEn && <SceneLabel position={[p.pos[0], 2.0, p.pos[1]]} icon="content_cut" text={isJa ? p.labelJa : p.labelEn} />}
+        </group>
+      ))}
+      {(layout.zones?.kensaTables || []).filter((kt) => !kt.machine && kt.labelEn).map((kt) => (
+        <SceneLabel key={`kt-label-${kt.id}`} position={[kt.pos[0], 1.95, kt.pos[1]]} icon="fact_check" text={isJa ? kt.labelJa : kt.labelEn} />
+      ))}
 
       {/* MANAS / KUNTAI Press (OZMANAS in 小瀬, KUNTAI in SCNA) */}
       {layout.manas && (
@@ -1115,19 +1164,34 @@ function FactoryContents({
       })}
 
       {/* ── 3D Per-Machine Call Animations (Leader Red Siren/Pulse, 3D Bouncing Box, 3D Material Roll) ── */}
-      {(layout.ncMachines || []).map(({ id, pos }) => {
+      {(layout.ncMachines || []).map((nc) => {
+        const { id, pos } = nc;
         const call = callsByMachine[id];
         if (!call) return null;
-        const m = machinesById[id];
-        const tableLength = m?.tableLength || layout.defaultSpecs?.[id]?.tableLength || 1200;
+        const { length, depth } = ncSize(nc, machinesById[id]);
         return (
           <MachineCallEffect
             key={`call-fx-${id}`}
             call={call}
             position={pos}
-            width={ncLengthFor(tableLength)}
-            depth={NC_DEPTH}
-            baseHeight={1.55}
+            width={length}
+            depth={depth}
+            baseHeight={nc.cameraFrame ? 2.75 : 1.55}
+          />
+        );
+      })}
+      {otherMachines.map((om) => {
+        const call = callsByMachine[om.id];
+        if (!call) return null;
+        const rotated = Math.abs(Math.sin(om.rotationY || 0)) > 0.5;
+        return (
+          <MachineCallEffect
+            key={`call-fx-${om.id}`}
+            call={call}
+            position={om.pos}
+            width={rotated ? om.depth : om.length}
+            depth={rotated ? om.length : om.depth}
+            baseHeight={(om.badgeHeight || 1.6) - 0.2}
           />
         );
       })}
@@ -1172,7 +1236,7 @@ function FactoryContents({
       {/* Badges: one per solo NC machine, one shared badge per pair running together */}
       {(layout.ncMachines || [])
         .filter(({ id }) => !pairedTogether.has(id))
-        .map(({ id, pos }) => {
+        .map(({ id, pos, badgeHeight }) => {
           const m = machinesById[id];
           const live = liveMachines[id];
           const call = callsByMachine[id] || null;
@@ -1184,7 +1248,7 @@ function FactoryContents({
               key={`badge-${id}`}
               machineId={id}
               position={pos}
-              height={call ? 2.15 : 0.88}
+              height={badgeHeight ? (call ? badgeHeight + 0.6 : badgeHeight) : (call ? 2.15 : 0.88)}
               title={id}
               value={value}
               unit={unit}
@@ -1245,6 +1309,36 @@ function FactoryContents({
       {layout.manas && !(showCallMonitor && callMonitor) && (
         <ManasBadge layout={layout} machinesById={machinesById} liveMachines={liveMachines} callsByMachine={callsByMachine} isJa={isJa} selectedId={selectedId} onSelect={onSelect} defectsByMachine={defectsByMachine} />
       )}
+
+      {/* 倉知 RPSW / ALC02 badges */}
+      {otherMachines.map((om) => {
+        const m = machinesById[om.id];
+        const live = liveMachines[om.id];
+        const call = callsByMachine[om.id] || null;
+        const status = effectiveStatus(m);
+        const { value, unit } = badgeValue(m, isJa);
+        const sebanggo = live?.sebanggo || m?.sebanggo || m?.activeRun?.sebanggo || null;
+        return (
+          <MachineBadge
+            key={`badge-${om.id}`}
+            machineId={om.id}
+            position={om.pos}
+            height={call ? (om.badgeHeight || 1.6) + 0.6 : om.badgeHeight || 1.6}
+            title={om.title || om.id}
+            value={value}
+            unit={unit}
+            status={status}
+            isJa={isJa}
+            dim={status === "off" || status === "powerOff"}
+            selected={selectedId === om.id}
+            sebanggo={sebanggo}
+            call={call}
+            totalNG={live?.totalNG || 0}
+            ngAlert={ngAlertOf(defectsByMachine, om.id)}
+            onSelect={onSelect}
+          />
+        );
+      })}
 
       {/* SCNA-PSA Badges */}
       {psaMachines.map((psa) => {
