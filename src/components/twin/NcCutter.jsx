@@ -134,7 +134,7 @@ function Tube({ from, to, radius = 0.022 }) {
  * orange indicator lights, 1–2 white cutting heads, black tubular safety rails and a
  * control pedestal. The gantry and heads execute randomized, unsynchronized CNC toolpaths while running.
  */
-const NcCutter = memo(function NcCutter({ id, position, noOfHead = 1, tableLength = 1200, length, depth, status, selected, cycle, call, onSelect }) {
+const NcCutter = memo(function NcCutter({ id, position, noOfHead = 1, tableLength = 1200, length, depth, rotationY = 0, status, selected, cycle, call, onSelect }) {
   const L = length || ncLengthFor(tableLength);
   const D = depth || NC_DEPTH;
   const heads = Math.max(1, Math.min(2, Number(noOfHead) || 1));
@@ -311,7 +311,7 @@ const NcCutter = memo(function NcCutter({ id, position, noOfHead = 1, tableLengt
   const effectiveGlowStatus = call?.leader || call?.stop ? "stopCall" : status;
 
   return (
-    <group position={[position[0], 0, position[1]]}>
+    <group position={[position[0], 0, position[1]]} rotation={[0, rotationY, 0]}>
       <StatusGlow width={L + 0.5} depth={D} status={effectiveGlowStatus} selected={selected} flashRef={flashRef} />
 
       <group

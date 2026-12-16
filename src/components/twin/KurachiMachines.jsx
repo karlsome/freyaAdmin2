@@ -318,12 +318,12 @@ export const LaserCutter = memo(function LaserCutter({
  * two light/camera panels under the top and a camera unit in the middle. Purely visual; sits on
  * top of the regular NcCutter at the same position.
  */
-export const CameraFrame = memo(function CameraFrame({ position, length = 3.2, depth = 2.0, height = 2.5 }) {
+export const CameraFrame = memo(function CameraFrame({ position, length = 3.2, depth = 2.0, height = 2.5, rotationY = 0 }) {
   const W = length + 0.4;
   const Dd = depth + 0.7;
   const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => [sx * W / 2, sz * Dd / 2]));
   return (
-    <group position={[position[0], 0, position[1]]}>
+    <group position={[position[0], 0, position[1]]} rotation={[0, rotationY, 0]}>
       {corners.map(([x, z]) => (
         <group key={`p-${x}-${z}`} position={[x, 0, z]}>
           <mesh position={[0, height / 2, 0]} scale={[0.08, height, 0.08]} geometry={BOX_GEO} material={MAT_ALU} castShadow />

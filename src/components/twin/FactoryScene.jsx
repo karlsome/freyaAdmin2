@@ -1041,7 +1041,7 @@ function FactoryContents({
       ))}
 
       {/* NC Cutters (OZNC01-18 in 小瀬, AOL-1..5 in SCNA) */}
-      {(layout.ncMachines || []).map(({ id, pos, length, depth }) => {
+      {(layout.ncMachines || []).map(({ id, pos, length, depth, rotationY }) => {
         const m = machinesById[id];
         const spec = {
           ...(layout.defaultSpecs?.[id] || {}),
@@ -1059,6 +1059,7 @@ function FactoryContents({
             tableLength={spec.tableLength || 1200}
             length={length}
             depth={depth}
+            rotationY={rotationY || 0}
             status={status}
             cycle={m?.cycle ?? null}
             call={call}
@@ -1071,7 +1072,7 @@ function FactoryContents({
       {/* RPNC01 camera CNC: overhead camera frame on top of its cutter */}
       {(layout.ncMachines || []).filter((nc) => nc.cameraFrame).map((nc) => {
         const { length, depth } = ncSize(nc, machinesById[nc.id]);
-        return <StaticGroup key={`camframe-${nc.id}`}><CameraFrame position={nc.pos} length={length} depth={depth} /></StaticGroup>;
+        return <StaticGroup key={`camframe-${nc.id}`}><CameraFrame position={nc.pos} length={length} depth={depth} rotationY={nc.rotationY || 0} /></StaticGroup>;
       })}
 
       {/* 倉知 RPSW sewing line + ALC02 laser */}
@@ -1169,13 +1170,14 @@ function FactoryContents({
         const call = callsByMachine[id];
         if (!call) return null;
         const { length, depth } = ncSize(nc, machinesById[id]);
+        const turned = Math.abs(Math.sin(nc.rotationY || 0)) > 0.5;
         return (
           <MachineCallEffect
             key={`call-fx-${id}`}
             call={call}
             position={pos}
-            width={length}
-            depth={depth}
+            width={turned ? depth : length}
+            depth={turned ? length : depth}
             baseHeight={nc.cameraFrame ? 2.75 : 1.55}
           />
         );

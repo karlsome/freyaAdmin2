@@ -23,7 +23,8 @@ export const KURACHI_LAYOUT = {
   // NC cutters (rendered with NcCutter). length/depth override the 小瀬 table sizes.
   ncMachines: [
     { id: "NCC01", pos: toWorld(588, 1558), length: 5.4, depth: 1.8 },
-    { id: "RPNC01", pos: toWorld(1244, 873), length: 3.2, depth: 2.0, cameraFrame: true, badgeHeight: 2.85 },
+    // Turned 90°: feed end + control pedestal face south (toward NCC01)
+    { id: "RPNC01", pos: toWorld(1244, 873), length: 3.2, depth: 2.0, rotationY: Math.PI / 2, cameraFrame: true, badgeHeight: 2.85 },
   ],
   // Other machines with an id (status from tablets / pressDB)
   otherMachines: [
