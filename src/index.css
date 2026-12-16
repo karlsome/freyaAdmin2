@@ -713,3 +713,14 @@ select:-webkit-autofill:focus {
   letter-spacing: var(--table-heading-letter-space);
   text-transform: uppercase;
 }
+
+/* Factory List > Space view focus mode: only the canvas, no side menu or top bar */
+body.freya-space-focus .topnav-glass,
+body.freya-space-focus aside.sidebar-glass {
+  display: none !important;
+}
+body.freya-space-focus .app-main-shell {
+  margin-left: 0 !important;
+  width: 100vw !important;
+  max-width: 100vw !important;
+}

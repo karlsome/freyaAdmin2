@@ -1047,7 +1047,7 @@ function NodeExportMenu({ open, setOpen, busy, title, onExport }) {
       if (!ref.current?.contains(e.target)) setOpen(false);
     };
     const onKey = (e) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") { e.preventDefault(); setOpen(false); }
     };
     document.addEventListener("pointerdown", close, true);
     document.addEventListener("keydown", onKey);
@@ -1247,6 +1247,7 @@ function NodeTable({
     const close = (e) => {
       if (e.type === "keydown" && e.key !== "Escape") return;
       if (e.type === "pointerdown" && e.target.closest?.("[data-table-menu]")) return;
+      if (e.type === "keydown") e.preventDefault();
       setMenu(null);
     };
     window.addEventListener("pointerdown", close, true);
@@ -1564,7 +1565,7 @@ function Stat({ label, value, className = "text-[var(--text-primary)]" }) {
 }
 
 // ─── Canvas ───────────────────────────────────────────────────────────────────
-export default function FactorySpaceView() {
+export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = null }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const L = (k) => TEXT[k][isJa ? 1 : 0];
@@ -2441,10 +2442,12 @@ export default function FactorySpaceView() {
         return;
       }
       if (e.key === "Escape" && cellSelRef.current) {
+        e.preventDefault();
         setCellSel(null);
         return;
       }
       if (e.key === "Escape" && selectedRef.current.size) {
+        e.preventDefault();
         clearSelection();
         return;
       }
@@ -2748,6 +2751,7 @@ export default function FactorySpaceView() {
     <div className="flex h-full min-h-0 flex-col gap-3">
       {/* toolbar */}
       <div className="flex flex-wrap items-center gap-2">
+        {toolbarStart}
         <label className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
           {L("from")}
           <input type="date" className={inputCls} value={range.from} max={todayStr()} onChange={(e) => setFrom(e.target.value)} />
@@ -2811,7 +2815,7 @@ export default function FactorySpaceView() {
               if (e.key === "Enter") { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
               if (e.key === "Escape") clearSearch();
             }}
-            className={`${inputCls} w-72 pl-7 pr-24 font-sans`}
+            className={`${inputCls} w-48 lg:w-72 pl-7 pr-24 font-sans`}
           />
           {query && (
             <div className="absolute right-1 flex items-center gap-0.5">
@@ -2876,6 +2880,7 @@ export default function FactorySpaceView() {
           <span className={`material-symbols-outlined text-[var(--text-muted)] ${loading ? "animate-spin" : ""}`} style={{ fontSize: 16 }}>refresh</span>
           {L("refresh")}
         </button>
+        {toolbarEnd}
       </div>
 
       {/* canvas */}
@@ -2892,7 +2897,7 @@ export default function FactorySpaceView() {
           e.stopPropagation();
         }}
         onPointerCancel={onPointerUp}
-        className={`relative flex-1 min-h-[420px] overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface-subtle)] touch-none ${panning ? "cursor-grabbing [&_*]:!cursor-grabbing" : spaceDown ? "cursor-grab [&_*]:!cursor-grab" : "cursor-default"}`}
+        className={`relative flex-1 min-h-[240px] overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface-subtle)] touch-none ${panning ? "cursor-grabbing [&_*]:!cursor-grabbing" : spaceDown ? "cursor-grab [&_*]:!cursor-grab" : "cursor-default"}`}
         style={{
           backgroundImage: "radial-gradient(var(--border-strong, var(--border)) 1px, transparent 1px)",
           backgroundSize: `${24 * view.scale}px ${24 * view.scale}px`,
@@ -3178,6 +3183,8 @@ export default function FactorySpaceView() {
         <div className="pointer-events-none absolute bottom-3 left-3 z-20 rounded bg-[var(--surface-subtle)] px-1 text-[10px] text-[var(--text-muted)]">{L("hint")}</div>
       </div>
 
+      {/* tells the page a pop-up is open, so Esc closes it instead of leaving focus mode */}
+      {(dayTarget || recordDetail || productPeek) && <span data-space-modal="" hidden />}
       {dayTarget && (
         <DayRecordsModal
           target={dayTarget}
