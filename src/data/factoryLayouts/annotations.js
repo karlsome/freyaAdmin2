@@ -1,5 +1,6 @@
 import { KOSE_DEFAULT_SENSORS, KOSE_DEFAULT_CAMERAS, KOSE_DEFAULT_MONITOR } from "./kose";
 import { SCNA_DEFAULT_SENSORS, SCNA_DEFAULT_CAMERAS, SCNA_DEFAULT_MONITOR } from "./scna";
+import { KURACHI_DEFAULT_SENSORS, KURACHI_DEFAULT_CAMERAS } from "./kurachi";
 import { fetchTwinAnnotations, saveTwinAnnotations, resetTwinAnnotations } from "../../services/api";
 
 const STORAGE_PREFIX = "freya_twin_annotations_";
@@ -70,6 +71,13 @@ function getDefaultAnnotations(factoryName) {
       sensors: [...SCNA_DEFAULT_SENSORS],
       cameras: [...SCNA_DEFAULT_CAMERAS],
       callMonitor: { ...SCNA_DEFAULT_MONITOR },
+    };
+  }
+  if (factoryName.includes("倉知")) {
+    return {
+      sensors: [...KURACHI_DEFAULT_SENSORS],
+      cameras: [...KURACHI_DEFAULT_CAMERAS],
+      callMonitor: null,
     };
   }
   return { sensors: [], cameras: [], callMonitor: null };

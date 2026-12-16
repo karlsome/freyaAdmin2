@@ -22,7 +22,7 @@ export const KURACHI_LAYOUT = {
   floor: { width: (ROOM.x1 - ROOM.x0) / SCALE, depth: (ROOM.z1 - ROOM.z0) / SCALE },
   // NC cutters (rendered with NcCutter). length/depth override the 小瀬 table sizes.
   ncMachines: [
-    { id: "NCC01", pos: toWorld(588, 1558), length: 5.4, depth: 1.8 },
+    { id: "NCC01", pos: toWorld(588, 1558), length: 5.4, depth: 1.8, rotationY: Math.PI },
     // Turned 90°: feed end + control pedestal face south (toward NCC01)
     { id: "RPNC01", pos: toWorld(1244, 873), length: 3.2, depth: 2.0, rotationY: Math.PI / 2, beams: 2, cameraFrame: true, badgeHeight: 2.85 },
   ],
@@ -48,9 +48,31 @@ export const KURACHI_LAYOUT = {
   },
   pairs: [],
   sensors: [],
-  cameras: [],
+  // Streams kurachi_cam / kurachi_cam2 (Kurachi server CAM_HLS_URL2). Placed in corners for now;
+  // drag / rotate them in the 3D edit mode to their real spots (saved per factory).
+  cameras: [
+    {
+      id: "kurachi_cam",
+      streamId: "kurachi_cam",
+      label: "CAM 1",
+      labelJa: "CAM 1",
+      pos: toWorld(130, 95),
+      rotationY: Math.PI / 4,
+    },
+    {
+      id: "kurachi_cam2",
+      streamId: "kurachi_cam2",
+      label: "CAM 2",
+      labelJa: "CAM 2",
+      pos: toWorld(120, 1880),
+      rotationY: Math.PI * 0.75,
+    },
+  ],
   callMonitor: null,
 };
+
+export const KURACHI_DEFAULT_SENSORS = KURACHI_LAYOUT.sensors;
+export const KURACHI_DEFAULT_CAMERAS = KURACHI_LAYOUT.cameras;
 
 export const KURACHI_MACHINE_IDS = [
   ...KURACHI_LAYOUT.ncMachines.map((m) => m.id),
