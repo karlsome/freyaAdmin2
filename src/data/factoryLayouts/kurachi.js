@@ -39,7 +39,7 @@ export const KURACHI_LAYOUT = {
   zones: {
     kensaTables: [
       // Same model as SCNA, shorter, turned so it runs along X. No tablet yet, so no machine id.
-      { id: "kurachi_kensa_1", labelEn: "Inspection", labelJa: "検査台", pos: toWorld(1308, 1679), size: [0.9, 2.2], rotationY: Math.PI / 2 },
+      { id: "kurachi_kensa_1", labelEn: "Inspection", labelJa: "検査台", pos: toWorld(1308, 1760), size: [0.9, 2.2], rotationY: -Math.PI / 2 },
     ],
   },
   defaultSpecs: {
