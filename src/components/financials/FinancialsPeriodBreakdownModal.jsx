@@ -46,10 +46,43 @@ function PeriodBody({ target, onClose, onOpenBan, isJa }) {
   const loading = result?.key !== requestKey;
   const data = result?.data;
   const error = result?.error || "";
-  const rows = useMemo(
-    () => (data?.rows || []).map(adjustRow).filter((r) => r.scrapLoss > 0 || r.totalNg > 0).sort((a, b) => b.scrapLoss - a.scrapLoss),
+  // rank = place by scrap loss (the # column and the red top row keep it whatever the sort)
+  const rankedRows = useMemo(
+    () => (data?.rows || [])
+      .map(adjustRow)
+      .filter((r) => r.scrapLoss > 0 || r.totalNg > 0)
+      .sort((a, b) => b.scrapLoss - a.scrapLoss)
+      .map((r, i) => ({ ...r, rank: i + 1 })),
     [data],
   );
+  const [sort, setSort] = useState({ key: "rank", dir: 1 });
+  const rows = useMemo(() => {
+    const { key, dir } = sort;
+    return [...rankedRows].sort((a, b) => {
+      const av = a[key];
+      const bv = b[key];
+      const cmp = typeof av === "number" || typeof bv === "number"
+        ? (Number(av) || 0) - (Number(bv) || 0)
+        : String(av ?? "").localeCompare(String(bv ?? ""), "ja", { numeric: true });
+      return cmp * dir || a.rank - b.rank;
+    });
+  }, [rankedRows, sort]);
+  const columns = [
+    { key: "rank", label: "#" },
+    { key: "ban", label: "背番号" },
+    { key: "hinban", label: "品番" },
+    { key: "model", label: isJa ? "モデル" : "Model" },
+    { key: "factory", label: isJa ? "工場" : "Factory" },
+    { key: "created", label: isJa ? "生産数" : "Created", num: true },
+    { key: "totalNg", label: isJa ? "総NG" : "Total NG", num: true },
+    { key: "recoveredNg", label: isJa ? "回収NG" : "Recovered NG", num: true },
+    { key: "ngAfterRecovery", label: isJa ? "正味NG" : "Net NG", num: true },
+    { key: "scrapLoss", label: isJa ? "スクラップ損失 (¥)" : "Scrap Loss (¥)", num: true },
+    { key: "yieldPercent", label: isJa ? "歩留まり %" : "Yield %", num: true },
+  ];
+  // first click: numbers high-to-low, text A-Z; click again to reverse
+  const toggleSort = (c) =>
+    setSort((s) => (s.key === c.key ? { key: c.key, dir: -s.dir } : { key: c.key, dir: c.num ? -1 : 1 }));
 
   const summary = data?.adjustedSummary || data?.summary || {};
   const netScrap = summary.scrapLoss || 0;
@@ -121,30 +154,39 @@ function PeriodBody({ target, onClose, onOpenBan, isJa }) {
                 <table className="min-w-full whitespace-nowrap text-sm">
                   <thead className="bg-[var(--surface-subtle)] text-xs text-[var(--text-muted)]">
                     <tr>
-                      <th className="px-3 py-2 text-left">#</th>
-                      <th className="px-3 py-2 text-left">背番号</th>
-                      <th className="px-3 py-2 text-left">品番</th>
-                      <th className="px-3 py-2 text-left">{isJa ? "モデル" : "Model"}</th>
-                      <th className="px-3 py-2 text-left">{isJa ? "工場" : "Factory"}</th>
-                      <th className="px-3 py-2 text-right">{isJa ? "生産数" : "Created"}</th>
-                      <th className="px-3 py-2 text-right">{isJa ? "総NG" : "Total NG"}</th>
-                      <th className="px-3 py-2 text-right">{isJa ? "回収NG" : "Recovered NG"}</th>
-                      <th className="px-3 py-2 text-right">{isJa ? "正味NG" : "Net NG"}</th>
-                      <th className="px-3 py-2 text-right">{isJa ? "スクラップ損失 (¥)" : "Scrap Loss (¥)"}</th>
-                      <th className="px-3 py-2 text-right">{isJa ? "歩留まり %" : "Yield %"}</th>
+                      {columns.map((c) => {
+                        const active = sort.key === c.key;
+                        return (
+                          <th
+                            key={c.key}
+                            scope="col"
+                            aria-sort={active ? (sort.dir > 0 ? "ascending" : "descending") : "none"}
+                            onClick={() => toggleSort(c)}
+                            title={isJa ? "クリックで並べ替え" : "Click to sort"}
+                            className={`cursor-pointer select-none px-3 py-2 hover:text-[var(--text-primary)] ${c.num ? "text-right" : "text-left"} ${active ? "text-[var(--text-primary)]" : ""}`}
+                          >
+                            <span className={`inline-flex items-center gap-0.5 ${c.num ? "flex-row-reverse" : ""}`}>
+                              {c.label}
+                              <span className={`material-symbols-outlined ${active ? "" : "opacity-0"}`} style={{ fontSize: 14 }}>
+                                {active && sort.dir > 0 ? "arrow_upward" : "arrow_downward"}
+                              </span>
+                            </span>
+                          </th>
+                        );
+                      })}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]">
                     {rows.length === 0 ? (
                       <tr><td colSpan={11} className="px-3 py-4 text-[var(--text-muted)]">{isJa ? "データがありません" : "No data."}</td></tr>
-                    ) : rows.map((r, i) => (
+                    ) : rows.map((r) => (
                       <tr
                         key={`${r.hinban}|${r.ban}|${r.factory}`}
                         onClick={() => onOpenBan(r, fromDate, toDate, filters.factory || "")}
-                        className={`cursor-pointer hover:bg-[var(--surface-hover)] ${i === 0 ? "bg-red-500/10" : ""}`}
+                        className={`cursor-pointer hover:bg-[var(--surface-hover)] ${r.rank === 1 ? "bg-red-500/10" : ""}`}
                         title={isJa ? "クリックして計算内訳を表示" : "Click to see how this was calculated"}
                       >
-                        <td className="px-3 py-2 text-xs text-[var(--text-muted)]">{i + 1}</td>
+                        <td className="px-3 py-2 text-xs text-[var(--text-muted)]">{r.rank}</td>
                         <td className="px-3 py-2 font-medium">{r.ban || "-"}</td>
                         <td className="px-3 py-2">{r.hinban || "-"}</td>
                         <td className="px-3 py-2 text-xs text-[var(--text-muted)]">{r.model || "-"}</td>
