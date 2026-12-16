@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ModalShell from "../ModalShell";
 import RecordDetailModal from "../RecordDetailModal";
+import NoProductionTag from "./NoProductionTag";
 import {
   fetchFinancialsBreakdown,
   fetchFinancialsBreakdownRecord,
@@ -179,11 +180,19 @@ function SummarySection({ summary, error, focus, isJa }) {
             <div className="mb-2 flex flex-wrap justify-between gap-2">
               <div className="font-semibold text-[var(--text-primary)]">
                 {r.hinban} <span className="text-xs font-normal text-[var(--text-muted)]">/ {r.factory}</span>
+                {r.noProduction && <NoProductionTag isJa={isJa} />}
               </div>
               <div className="text-lg font-bold text-red-600">¥{nf(r.scrapLoss)}</div>
             </div>
             <ol className="list-inside list-decimal space-y-1 text-sm text-[var(--text-secondary,var(--text-primary))]">
-              <li>{isJa ? "生産数" : "Created"}: <b>{nf(r.created)}</b> pcs</li>
+              <li>
+                {isJa ? "生産数" : "Created"}: <b>{nf(r.created)}</b> pcs
+                {r.noProduction && (
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {" "}({isJa ? "この期間にこの背番号の生産記録なし。NG はスクラップ損失として計上" : "no production record for this 背番号 in the period; the NG still counts as scrap loss"})
+                  </span>
+                )}
+              </li>
               <li>
                 {isJa ? "総NG" : "Total NG"}: {isJa ? "プレス" : "Press"} {nf(r.pressNg)} + {isJa ? "スリット" : "Slit"} {nf(r.slitNg)} + SRS {nf(r.srsNg)} + {isJa ? "検査" : "Kensa"} {nf(r.kensaNg)} = <b>{nf(r.totalNg)}</b>
                 {r.mergedZeroCreatedNg ? <span className="text-xs text-[var(--text-muted)]"> ({isJa ? "生産数0のロットから統合されたNG" : "incl. NG merged from lots with 0 created"}: {nf(r.mergedZeroCreatedNg)})</span> : null}
@@ -194,7 +203,11 @@ function SummarySection({ summary, error, focus, isJa }) {
               </li>
               <li>{isJa ? "単価" : "Unit price"}: <b>¥{nf(r.pricePerPc)}</b> <span className="text-xs text-[var(--text-muted)]">(masterDB.pricePerPc, 品番 {r.hinban})</span></li>
               <li>{isJa ? "スクラップ損失 (¥)" : "Scrap Loss (¥)"} = {nf(r.ngAfterRecovery)} × ¥{nf(r.pricePerPc)} = <b className="text-red-600">¥{nf(r.scrapLoss)}</b></li>
-              <li>{isJa ? "歩留まり %" : "Yield %"} = ({nf(r.created)} − {nf(r.ngAfterRecovery)}) ÷ {nf(r.created)} = <b>{nf(r.yieldPercent)}%</b></li>
+              {r.noProduction ? (
+                <li>{isJa ? "歩留まり %" : "Yield %"}: — <span className="text-xs text-[var(--text-muted)]">({isJa ? "生産数 0 のため計算不可" : "not defined with 0 created"})</span></li>
+              ) : (
+                <li>{isJa ? "歩留まり %" : "Yield %"} = ({nf(r.created)} − {nf(r.ngAfterRecovery)}) ÷ {nf(r.created)} = <b>{nf(r.yieldPercent)}%</b></li>
+              )}
             </ol>
             <DefectShares row={r} isJa={isJa} />
           </div>

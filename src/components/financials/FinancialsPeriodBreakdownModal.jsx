@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import ModalShell from "../ModalShell";
+import NoProductionTag from "./NoProductionTag";
 import { fetchFinancials } from "../../services/financialsApi";
 
 const nf = (v) => Number(v || 0).toLocaleString();
@@ -187,7 +188,7 @@ function PeriodBody({ target, onClose, onOpenBan, isJa }) {
                         title={isJa ? "クリックして計算内訳を表示" : "Click to see how this was calculated"}
                       >
                         <td className="px-3 py-2 text-xs text-[var(--text-muted)]">{r.rank}</td>
-                        <td className="px-3 py-2 font-medium">{r.ban || "-"}</td>
+                        <td className="px-3 py-2 font-medium">{r.ban || "-"}{r.noProduction && <NoProductionTag isJa={isJa} />}</td>
                         <td className="px-3 py-2">{r.hinban || "-"}</td>
                         <td className="px-3 py-2 text-xs text-[var(--text-muted)]">{r.model || "-"}</td>
                         <td className="px-3 py-2">{r.factory || "-"}</td>
@@ -196,7 +197,7 @@ function PeriodBody({ target, onClose, onOpenBan, isJa }) {
                         <td className="px-3 py-2 text-right" style={{ background: RECOVERY_BG }}>{nf(r.recoveredNg)}</td>
                         <td className="px-3 py-2 text-right">{nf(r.ngAfterRecovery)}</td>
                         <td className="px-3 py-2 text-right font-semibold text-red-600">{yen(r.scrapLoss)}</td>
-                        <td className="px-3 py-2 text-right">{nf(r.yieldPercent)}%</td>
+                        <td className="px-3 py-2 text-right">{r.noProduction ? "—" : `${nf(r.yieldPercent)}%`}</td>
                       </tr>
                     ))}
                   </tbody>

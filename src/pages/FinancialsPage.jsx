@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FinancialsBreakdownModal from "../components/financials/FinancialsBreakdownModal";
 import FinancialsChart from "../components/financials/FinancialsChart";
 import FinancialsPeriodBreakdownModal from "../components/financials/FinancialsPeriodBreakdownModal";
+import NoProductionTag from "../components/financials/NoProductionTag";
 import FinancialsProductSelectorModal from "../components/financials/FinancialsProductSelectorModal";
 import { SearchableSelect } from "../components/AdvancedFilterSection";
 import PageHeader from "../components/PageHeader";
@@ -846,7 +847,7 @@ export default function FinancialsPage() {
                     className="cursor-pointer whitespace-nowrap hover:bg-[var(--surface-hover)]"
                   >
                     <td className="px-4 py-3">{row.hinban || "-"}</td>
-                    <td className="px-4 py-3">{row.ban || "-"}</td>
+                    <td className="px-4 py-3">{row.ban || "-"}{row.noProduction && <NoProductionTag isJa={isJa} />}</td>
                     <td className="px-4 py-3">{row.model || "-"}</td>
                     <td className="px-4 py-3">{row.factory || "-"}</td>
                     <td className="px-4 py-3">{nf(row.created)}</td>
@@ -858,7 +859,7 @@ export default function FinancialsPage() {
                     <td className="px-4 py-3 font-semibold" style={{ background: "rgba(250,204,21,0.25)" }}>{nf(row.recoveredNg)}</td>
                     <td className="px-4 py-3">{nf(row.ngAfterRecovery)}</td>
                     <td className="px-4 py-3">{nf(row.finalGood)}</td>
-                    <td className="px-4 py-3">{nf(row.yieldPercent)}%</td>
+                    <td className="px-4 py-3">{row.noProduction ? "—" : `${nf(row.yieldPercent)}%`}</td>
                     <td className="px-4 py-3">{yen(row.pricePerPc)}</td>
                     <td className="px-4 py-3">{yen(row.cost)}</td>
                     <td className="px-4 py-3">{yen(row.scrapLoss)}</td>
