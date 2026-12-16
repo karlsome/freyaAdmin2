@@ -29,6 +29,7 @@ const RANGE_KEY = "freya.factorySpace.range.v1";
 // each column was widened (+) or narrowed (-); "day" = every day column of the table.
 const SIZE_KEY = "freya.factorySpace.size.v1";
 const HIDDEN_KEY = "freya.factorySpace.hidden.v1"; // factories the user hid: [name, ...]
+const HIDDEN_PROC_KEY = "freya.factorySpace.hiddenProcesses.v1"; // table types hidden in every factory: [process, ...]
 
 const NODE_W = 400; // summary table width
 const DAY_W = 58; // one day column in daily mode
@@ -84,6 +85,10 @@ const TEXT = {
   tmDays: ["Days", "日別"],
   tmNoHideFlex: ["This column sets the table width", "この列は表の幅を決める列です"],
   showFactory: ["Show this factory's tables", "この工場の表を表示"],
+  tablesLabel: ["Tables", "表"],
+  hideProcess: ["Hide this table in every factory", "すべての工場でこの表を隠す"],
+  showProcess: ["Show this table in every factory", "すべての工場でこの表を表示"],
+  allTablesHidden: ["All tables are hidden. Tick a table type above to show it.", "すべての表が非表示です。上の表の種類にチェックを入れると表示されます。"],
   zoomFactory: ["Zoom to this factory", "この工場へ移動"],
   showAll: ["Show all", "すべて表示"],
   hideAll: ["Hide all", "すべて隠す"],
@@ -1732,13 +1737,27 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
     });
   }, []);
   const factories = useMemo(() => allFactories.filter((f) => !hiddenFactories.has(f)), [allFactories, hiddenFactories]);
+  // table types (press, inspection, required vs made...) the user hid in every factory; kept in this browser
+  const [hiddenProcesses, setHiddenProcessesState] = useState(() => new Set(readJson(HIDDEN_PROC_KEY, [])));
+  const setHiddenProcesses = useCallback((next) => {
+    setHiddenProcessesState((prev) => {
+      const s = typeof next === "function" ? next(prev) : next;
+      writeJson(HIDDEN_PROC_KEY, [...s]);
+      return s;
+    });
+  }, []);
+  // table types present in the loaded data, in the usual order
+  const allProcesses = useMemo(() => {
+    const present = new Set(rawNodes.map((n) => n.process).filter(Boolean));
+    return [...PROCESS_ORDER.filter((p) => present.has(p)), ...[...present].filter((p) => !PROCESS_ORDER.includes(p))];
+  }, [rawNodes]);
   // width of each table's hidden columns (reported by the table) -> the table narrows by it
   const [hiddenW, setHiddenW] = useState({});
   const hiddenWRef = useRef(hiddenW);
   useEffect(() => { hiddenWRef.current = hiddenW; }, [hiddenW]);
   const onHiddenWidth = useCallback((id, px) => setHiddenW((prev) => ((prev[id] || 0) === px ? prev : { ...prev, [id]: px })), []);
   const nodes = useMemo(
-    () => rawNodes.filter((n) => !hiddenFactories.has(n.factory)).map((n) => {
+    () => rawNodes.filter((n) => !hiddenFactories.has(n.factory) && !(n.process && hiddenProcesses.has(n.process))).map((n) => {
       const sz = sizes[n.id];
       const hw = hiddenW[n.id] || 0;
       if ((!sz && !hw) || n.kind === "empty") return n;
@@ -1750,7 +1769,7 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
       const width = Math.max(MIN_TABLE_W, Math.round((m.w ?? n.width) + colDeltaSum(n, sz?.cols, daily, dayCount) - hw));
       return { ...n, defaultWidth: n.width, width, fixedH: m.h ?? null, cols: sz?.cols, tableView };
     }),
-    [rawNodes, hiddenFactories, hiddenW, sizes, sizeMode, daily, dayCount]
+    [rawNodes, hiddenFactories, hiddenProcesses, hiddenW, sizes, sizeMode, daily, dayCount]
   );
   useEffect(() => {
     const t = setTimeout(() => writeJson(SIZE_KEY, sizes), 300);
@@ -3004,8 +3023,10 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
           })}
         </div>
 
-        {/* factory chips: checkbox shows / hides a factory, the name zooms to it */}
-        <div className="absolute left-3 top-3 z-20 flex max-w-[calc(100%-340px)] flex-wrap items-center gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
+        {/* factory chips: checkbox shows / hides a factory, the name zooms to it;
+            table chips below: hide a table type in every factory */}
+        <div className="absolute left-3 top-3 z-20 flex max-w-[calc(100%-340px)] flex-col items-start gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
+        <div className="flex flex-wrap items-center gap-1.5">
           {allFactories.map((f) => {
             const shown = !hiddenFactories.has(f);
             return (
@@ -3072,9 +3093,56 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
             </>
           )}
         </div>
+        {allProcesses.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">{L("tablesLabel")}</span>
+            {allProcesses.map((p) => {
+              const shown = !hiddenProcesses.has(p);
+              const meta = PROCESS_META[p];
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={shown}
+                  title={shown ? L("hideProcess") : L("showProcess")}
+                  onClick={() => setHiddenProcesses((prev) => {
+                    const s = new Set(prev);
+                    if (s.has(p)) s.delete(p);
+                    else s.add(p);
+                    return s;
+                  })}
+                  className={`inline-flex h-6 items-center gap-1.5 rounded-full border bg-[var(--surface)] pl-2 pr-2.5 text-[11px] font-semibold shadow-2xs ${
+                    shown ? "border-[var(--border)] text-[var(--text-primary)] hover:border-[var(--border-strong)]" : "border-dashed border-[var(--border)] text-[var(--text-muted)]"
+                  }`}
+                >
+                  <span className={`flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border ${shown ? "border-blue-600 bg-blue-600 text-white" : "border-[var(--border-strong)] bg-[var(--surface)]"}`}>
+                    {shown && <span className="material-symbols-outlined" style={{ fontSize: 12, fontWeight: 700 }}>check</span>}
+                  </span>
+                  <span className="h-2 w-2 rounded-sm" style={{ background: meta?.accent || "var(--text-muted)", opacity: shown ? 1 : 0.4 }} />
+                  <span className={shown ? "" : "line-through"}>{meta ? (isJa ? meta.ja : meta.en) : p}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setHiddenProcesses(new Set())}
+              disabled={hiddenProcesses.size === 0}
+              className="h-6 rounded-full px-2 text-[11px] font-semibold text-blue-600 hover:underline disabled:text-[var(--text-muted)] disabled:no-underline"
+            >
+              {L("showAll")}
+            </button>
+          </div>
+        )}
+        </div>
         {allFactories.length > 0 && factories.length === 0 && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm text-[var(--text-muted)]">
             {L("allHidden")}
+          </div>
+        )}
+        {factories.length > 0 && rawNodes.length > 0 && nodes.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-sm text-[var(--text-muted)]">
+            {L("allTablesHidden")}
           </div>
         )}
 
