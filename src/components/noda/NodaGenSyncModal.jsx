@@ -301,9 +301,12 @@ export default function NodaGenSyncModal({ open, authUser, onClose, onSubmitted 
       const { validated } = await validateGenItems(parsedItems, deliveryDate);
 
       setProgress({ value: 75, message: isJa ? "既存の野田リクエストを読み込み中…" : "Loading existing Noda requests…" });
-      const existingRequests = await fetchNodaBulkRequestsByPickupDate(deliveryDate);
+      const allRequests = await fetchNodaBulkRequestsByPickupDate(deliveryDate);
+      // Trashed requests (isDeleted) are not orders: they don't use up GEN quantity and
+      // aren't counted as existing. They still reserve their request numbers.
+      const existingRequests = allRequests.filter((request) => request?.isDeleted !== true);
       const allocatedQuantities = calculateAllocatedQuantities(existingRequests);
-      const nextRequestNumber = getNextNodaRequestNumber(existingRequests, deliveryDate);
+      const nextRequestNumber = getNextNodaRequestNumber(allRequests, deliveryDate);
       const duplicates = groupDuplicateGenItems(validated);
 
       const nextWorkflow = {
