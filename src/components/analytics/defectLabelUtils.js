@@ -82,26 +82,37 @@ const DEFAULT_DEFECT_FIELDS = Array.from({ length: 12 }, (_, i) => `counter${i +
  * totals, fixed entries that are 0 are left out so the 12 empty generic counters do not crowd the chart.
  * Returns [{ label, count }].
  */
+// defectFields are 'counter1Total'... = slot 0...; fall back to the position
+function fixedSlotIndex(field, i) {
+  const m = /^counter(\d+)Total$/.exec(String(field || ""));
+  return m ? Number(m[1]) - 1 : i;
+}
+
 export function buildDefectSeries({ analysis = {}, labels = [], dynamicDefects = [], isJa = true }) {
   const fields = analysis.defectFields || DEFAULT_DEFECT_FIELDS;
   const dyn = (Array.isArray(dynamicDefects) ? dynamicDefects : [])
     .map((d) => ({
       label: String((isJa ? d?.jp || d?.en : d?.en || d?.jp) || d?.id || "?").trim(),
       count: Number(d?.count) || 0,
+      sources: d?.id != null ? [{ id: d.id }] : [],
     }))
     .filter((d) => d.count > 0);
+  // sources: what the drill-down asks the server for (fixed slot index / Defects[] id)
   const fixed = fields.map((field, i) => ({
     label: labels[i] || (isJa ? `カウンター${i + 1}` : `Counter ${i + 1}`),
     count: Number(analysis[field] || 0),
+    sources: [{ index: fixedSlotIndex(field, i) }],
   }));
   if (!dyn.length) return fixed;
   const out = [];
   const byLabel = new Map();
   for (const item of [...fixed.filter((f) => f.count > 0), ...dyn]) {
     const hit = byLabel.get(item.label);
-    if (hit) hit.count += item.count;
-    else {
-      const entry = { ...item };
+    if (hit) {
+      hit.count += item.count;
+      hit.sources = [...hit.sources, ...item.sources];
+    } else {
+      const entry = { ...item, sources: [...item.sources] };
       byLabel.set(item.label, entry);
       out.push(entry);
     }

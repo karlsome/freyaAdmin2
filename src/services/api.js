@@ -3008,6 +3008,32 @@ export async function fetchAnalyticsData({
   return _postJson("api/analytics-data", body);
 }
 
+/**
+ * Records behind one bar / slice of the analytics defect charts, with yen loss
+ * (pieces x masterDB pricePerPc, same as Financials). Same filter fields as
+ * fetchAnalyticsData plus sources: [{ index }] fixed slots / [{ id }] Defects[] ids.
+ */
+export async function fetchAnalyticsDefectRecords({
+  fromDate,
+  toDate,
+  collectionName = "kensaDB",
+  factoryFilter,
+  bans = [],
+  partNumbers = [],
+  advancedFilters = [],
+  sources = [],
+  limit = 300,
+  userRole = "admin",
+  factoryAccess = [],
+}) {
+  const body = { fromDate, toDate, collectionName, sources, limit, userRole, factoryAccess };
+  if (factoryFilter) body.factoryFilter = factoryFilter;
+  if (Array.isArray(bans) && bans.length > 0) body.bans = bans;
+  if (Array.isArray(partNumbers) && partNumbers.length > 0) body.partNumbers = partNumbers;
+  if (Array.isArray(advancedFilters) && advancedFilters.length > 0) body.advancedFilters = advancedFilters;
+  return _postJson("api/analytics-defect-records", body);
+}
+
 export async function fetchMasterDbProducts(model) {
   const queryParam = model ? `?model=${encodeURIComponent(model)}` : "";
   return _getJson(`api/masterdb/products${queryParam}`);

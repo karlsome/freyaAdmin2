@@ -16,9 +16,15 @@ export default function DefectBarChart({
   collectionName = "kensaDB",
   activeModel = "",
   onModelChange,
+  onSegmentClick,
 }) {
   const canvasRef = useRef(null);
   const chartInstanceRef = useRef(null);
+  const onSegmentClickRef = useRef(onSegmentClick);
+  useEffect(() => {
+    onSegmentClickRef.current = onSegmentClick;
+  }, [onSegmentClick]);
+  const seriesRef = useRef([]);
   const { language } = useLanguage();
   const isJa = language === "ja";
 
@@ -52,6 +58,9 @@ export default function DefectBarChart({
     });
     return buildDefectSeries({ analysis: defectAnalysis[0] || {}, labels, dynamicDefects, isJa });
   }, [collectionName, defectAnalysis, defectDefinitions, dynamicDefects, activeModel, isJa]);
+  useEffect(() => {
+    seriesRef.current = series;
+  }, [series]);
   const rawLabels = useMemo(() => series.map((s) => s.label), [series]);
   const data = useMemo(() => series.map((s) => s.count), [series]);
 
@@ -95,6 +104,21 @@ export default function DefectBarChart({
       },
       options: {
         indexAxis: isHorizontal ? "y" : "x",
+        // whole row / column of a bar is clickable, so short bars are easy to hit
+        onClick: (evt, _elements, chart) => {
+          const hits = chart.getElementsAtEventForMode(evt, "index", { intersect: false }, false);
+          const i = hits?.length ? hits[0].index : -1;
+          const item = i >= 0 ? seriesRef.current[i] : null;
+          if (item && item.count > 0 && onSegmentClickRef.current) {
+            onSegmentClickRef.current({ ...item, color: DEFECT_COLORS[i % DEFECT_COLORS.length] });
+          }
+        },
+        onHover: (evt, _elements, chart) => {
+          const el = evt?.native?.target;
+          const hits = chart.getElementsAtEventForMode(evt, "index", { intersect: false }, false);
+          const item = hits?.length ? seriesRef.current[hits[0].index] : null;
+          if (el) el.style.cursor = item && item.count > 0 && onSegmentClickRef.current ? "pointer" : "default";
+        },
         responsive: true,
         maintainAspectRatio: false,
         plugins: {

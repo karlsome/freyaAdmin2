@@ -1,6 +1,6 @@
 import React from "react";
 
-export function AnalyticsKpiCard({ title, value, subtext, icon, color = "blue", badge }) {
+export function AnalyticsKpiCard({ title, value, subtext, icon, color = "blue", badge, onClick, clickTitle }) {
   const colorMap = {
     blue: {
       bg: "bg-[var(--freya-blue)]/10",
@@ -37,7 +37,14 @@ export function AnalyticsKpiCard({ title, value, subtext, icon, color = "blue", 
   const scheme = colorMap[color] || colorMap.blue;
 
   return (
-    <div className="freya-card rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs flex items-center gap-4 transition hover:border-[var(--border-strong)]">
+    <div
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={onClick ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } } : undefined}
+      title={onClick ? clickTitle : undefined}
+      className={`freya-card rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xs flex items-center gap-4 transition hover:border-[var(--border-strong)] ${onClick ? "cursor-pointer hover:bg-[var(--surface-hover)]" : ""}`}
+    >
       <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-[8px] border ${scheme.bg} ${scheme.text} ${scheme.border}`}>
         <span className="material-symbols-outlined text-[22px]">{icon}</span>
       </div>

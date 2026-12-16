@@ -16,9 +16,15 @@ export default function DefectDistributionChart({
   collectionName = "kensaDB",
   activeModel = "",
   onModelChange,
+  onSegmentClick,
 }) {
   const canvasRef = useRef(null);
   const chartInstanceRef = useRef(null);
+  // latest click handler without rebuilding the chart
+  const onSegmentClickRef = useRef(onSegmentClick);
+  useEffect(() => {
+    onSegmentClickRef.current = onSegmentClick;
+  }, [onSegmentClick]);
   const { language } = useLanguage();
   const isJa = language === "ja";
 
@@ -42,7 +48,7 @@ export default function DefectDistributionChart({
     const list = [];
     buildDefectSeries({ analysis: defectAnalysis[0] || {}, labels: fullLabels, dynamicDefects, isJa }).forEach((s, i) => {
       if (s.count > 0) {
-        list.push({ index: i, label: s.label, count: s.count, color: DEFECT_COLORS[i % DEFECT_COLORS.length] });
+        list.push({ index: i, label: s.label, count: s.count, sources: s.sources, color: DEFECT_COLORS[i % DEFECT_COLORS.length] });
       }
     });
 
@@ -96,6 +102,14 @@ export default function DefectDistributionChart({
         responsive: true,
         maintainAspectRatio: false,
         cutout: "68%",
+        onClick: (_evt, elements) => {
+          const item = hasData && elements?.length ? items[elements[0].index] : null;
+          if (item && onSegmentClickRef.current) onSegmentClickRef.current(item);
+        },
+        onHover: (evt, elements) => {
+          const el = evt?.native?.target;
+          if (el) el.style.cursor = hasData && elements?.length && onSegmentClickRef.current ? "pointer" : "default";
+        },
         plugins: {
           legend: {
             display: false, // Use rich HTML legend on the side to prevent text truncation
@@ -203,7 +217,12 @@ export default function DefectDistributionChart({
             items.map((item, idx) => (
               <div
                 key={idx}
-                className="flex items-start justify-between gap-2.5 p-2 rounded-lg bg-[var(--surface-subtle)]/60 hover:bg-[var(--surface-hover)] border border-[var(--border)]/40 hover:border-[var(--border)] transition-colors group cursor-default"
+                role={onSegmentClick ? "button" : undefined}
+                tabIndex={onSegmentClick ? 0 : undefined}
+                onClick={onSegmentClick ? () => onSegmentClick(item) : undefined}
+                onKeyDown={onSegmentClick ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSegmentClick(item); } } : undefined}
+                title={onSegmentClick ? (isJa ? "クリックで内訳を表示" : "Click to see the records behind this number") : undefined}
+                className={`flex items-start justify-between gap-2.5 p-2 rounded-lg bg-[var(--surface-subtle)]/60 hover:bg-[var(--surface-hover)] border border-[var(--border)]/40 hover:border-[var(--border)] transition-colors group ${onSegmentClick ? "cursor-pointer" : "cursor-default"}`}
                 onMouseEnter={() => {
                   if (chartInstanceRef.current) {
                     chartInstanceRef.current.setActiveElements([{ datasetIndex: 0, index: idx }]);

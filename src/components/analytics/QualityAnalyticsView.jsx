@@ -7,6 +7,10 @@ import DefectBarChart from "./DefectBarChart";
 import DefectDistributionChart from "./DefectDistributionChart";
 import FactoryDefectsChart from "./FactoryDefectsChart";
 import { resolveDefectLabels, buildDefectSeries } from "./defectLabelUtils";
+import DefectDrilldownModal from "./DefectDrilldownModal";
+import RecordDetailModal from "../RecordDetailModal";
+
+const RECORD_PROCESS_NAME = { pressDB: "Press", kensaDB: "Kensa", SRSDB: "SRS", slitDB: "Slit" };
 
 const PROCESSES = [
   { key: "kensaDB", labelJa: "検査 (kensaDB)", labelEn: "Inspection (kensaDB)", icon: "search_check" },
@@ -93,6 +97,11 @@ export default function QualityAnalyticsView({
 
   const [activeModel, setActiveModel] = useState("");
 
+  // Drill-down: the defect (bar / slice) whose records are shown, and an opened record
+  const [drill, setDrill] = useState(null);
+  const [openRecord, setOpenRecord] = useState(null);
+  const [drillReload, setDrillReload] = useState(0);
+
   // Sync activeModel from advancedFilters if user specified a model
   useEffect(() => {
     if (Array.isArray(advancedFilters)) {
@@ -116,6 +125,8 @@ export default function QualityAnalyticsView({
   // Calculate highest defect mode from defectAnalysis using dynamic defect labels
   let topDefectName = "—";
   let topDefectCount = 0;
+  let topDefectItem = null;
+  let seriesTotal = 0; // sum of the defect-type bars (what the charts call Total)
   if (defectAnalysis.length > 0 || dynamicDefects.length > 0) {
     const labels = resolveDefectLabels({
       collectionName: collection,
@@ -125,9 +136,11 @@ export default function QualityAnalyticsView({
       isJa,
     });
     buildDefectSeries({ analysis: defectAnalysis[0] || {}, labels, dynamicDefects, isJa }).forEach((item) => {
+      seriesTotal += item.count;
       if (item.count > topDefectCount) {
         topDefectCount = item.count;
         topDefectName = item.label;
+        topDefectItem = item;
       }
     });
   }
@@ -223,6 +236,8 @@ export default function QualityAnalyticsView({
           subtext={topDefectCount > 0 ? `${topDefectCount.toLocaleString()} ${isJa ? "件" : "occurrences"}` : "—"}
           icon="warning"
           color="amber"
+          onClick={topDefectItem ? () => setDrill(topDefectItem) : undefined}
+          clickTitle={isJa ? "クリックで内訳を表示" : "Click to see the records behind this number"}
         />
         <AnalyticsKpiCard
           title={isJa ? "集計日数" : "Active Days"}
@@ -254,6 +269,7 @@ export default function QualityAnalyticsView({
             collectionName={collection}
             activeModel={activeModel}
             onModelChange={setActiveModel}
+            onSegmentClick={setDrill}
           />
         </div>
 
@@ -266,9 +282,35 @@ export default function QualityAnalyticsView({
             collectionName={collection}
             activeModel={activeModel}
             onModelChange={setActiveModel}
+            onSegmentClick={setDrill}
           />
         </div>
       </div>
+
+      {drill && (
+        <DefectDrilldownModal
+          item={drill}
+          filter={{ dateRange, factory, collection, bans, partNumbers, advancedFilters }}
+          processLabel={(() => {
+            const p = PROCESSES.find((x) => x.key === collection);
+            return p ? (isJa ? p.labelJa : p.labelEn) : collection;
+          })()}
+          totalDefects={seriesTotal}
+          isJa={isJa}
+          reloadKey={drillReload}
+          onClose={() => setDrill(null)}
+          onOpenRecord={setOpenRecord}
+        />
+      )}
+      {openRecord && (
+        <RecordDetailModal
+          record={openRecord}
+          processName={RECORD_PROCESS_NAME[collection] || "Kensa"}
+          onClose={() => setOpenRecord(null)}
+          onUpdated={() => setDrillReload((n) => n + 1)}
+          zIndex="z-[70]"
+        />
+      )}
     </div>
   );
 }
