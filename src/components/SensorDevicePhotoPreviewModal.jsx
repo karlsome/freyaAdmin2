@@ -41,7 +41,9 @@ function buildImageDownloadName(url, label) {
 }
 
 // images[i].kind ("image" | "pdf" | "video") is optional: for URLs without a file extension, e.g. blob: URLs.
-export default function SensorDevicePhotoPreviewModal({ preview, onClose, onNavigate, zIndex = "z-[9999]" }) {
+// images[i].details (optional): [[label, value], ...] shown under the file name (where the photo came from).
+// renderAction (optional): (activeImage) => extra footer button, e.g. "Open record".
+export default function SensorDevicePhotoPreviewModal({ preview, onClose, onNavigate, zIndex = "z-[9999]", renderAction }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const [isDownloading, setIsDownloading] = useState(false);
@@ -224,6 +226,16 @@ export default function SensorDevicePhotoPreviewModal({ preview, onClose, onNavi
                 <p className="mt-0.5 text-xs font-semibold text-[var(--text-primary)]">
                   {activeImage.label || (isJa ? `ファイル ${activeIndex + 1}` : `File ${activeIndex + 1}`)}
                 </p>
+                {Array.isArray(activeImage.details) && activeImage.details.length > 0 && (
+                  <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px]">
+                    {activeImage.details.filter(([, v]) => v).map(([label, value]) => (
+                      <div key={label} className="flex gap-1">
+                        <dt className="text-[var(--text-muted)]">{label}</dt>
+                        <dd className="font-semibold text-[var(--text-primary)]">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
                 {hasMultipleImages
@@ -263,6 +275,8 @@ export default function SensorDevicePhotoPreviewModal({ preview, onClose, onNavi
                 {isJa ? "次へ" : "Next"}
               </button>
             ) : null}
+
+            {renderAction ? renderAction(activeImage, activeIndex) : null}
 
             <a
               href={activeImage.url}

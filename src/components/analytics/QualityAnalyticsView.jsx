@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useLanguage } from "../../contexts/LanguageContext";
-import { fetchAnalyticsData } from "../../services/api";
+import { fetchAnalyticsData, fetchAnalyticsQcPhotos } from "../../services/api";
 import { AnalyticsKpiCard } from "./AnalyticsKpiCards";
 import QualityTrendChart from "./QualityTrendChart";
 import DefectBarChart from "./DefectBarChart";
@@ -8,6 +8,7 @@ import DefectDistributionChart from "./DefectDistributionChart";
 import FactoryDefectsChart from "./FactoryDefectsChart";
 import { resolveDefectLabels, buildDefectSeries } from "./defectLabelUtils";
 import DefectDrilldownModal from "./DefectDrilldownModal";
+import QcPhotosModal from "./QcPhotosModal";
 import RecordDetailModal from "../RecordDetailModal";
 
 const RECORD_PROCESS_NAME = { pressDB: "Press", kensaDB: "Kensa", SRSDB: "SRS", slitDB: "Slit" };
@@ -101,6 +102,32 @@ export default function QualityAnalyticsView({
   const [drill, setDrill] = useState(null);
   const [openRecord, setOpenRecord] = useState(null);
   const [drillReload, setDrillReload] = useState(0);
+
+  // QC photos (DCP per-lot photos for press, inspection defect photos): count for the button
+  const photosSupported = collection === "pressDB" || collection === "kensaDB";
+  const [photoCount, setPhotoCount] = useState(null);
+  const [photosOpen, setPhotosOpen] = useState(false);
+  useEffect(() => {
+    if (!photosSupported || !dateRange?.from || !dateRange?.to) {
+      setPhotoCount(null);
+      return undefined;
+    }
+    let cancelled = false;
+    setPhotoCount(null);
+    fetchAnalyticsQcPhotos({
+      fromDate: dateRange.from,
+      toDate: dateRange.to,
+      collectionName: collection,
+      factoryFilter: factory || undefined,
+      bans,
+      partNumbers,
+      advancedFilters,
+      countOnly: true,
+    })
+      .then((res) => { if (!cancelled) setPhotoCount(res?.success ? res.count || 0 : 0); })
+      .catch(() => { if (!cancelled) setPhotoCount(0); });
+    return () => { cancelled = true; };
+  }, [photosSupported, dateRange.from, dateRange.to, factory, collection, bansKey, partNumbersKey, advancedFiltersKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sync activeModel from advancedFilters if user specified a model
   useEffect(() => {
@@ -283,9 +310,34 @@ export default function QualityAnalyticsView({
             activeModel={activeModel}
             onModelChange={setActiveModel}
             onSegmentClick={setDrill}
+            headerAction={photosSupported ? (
+              <button
+                type="button"
+                onClick={() => setPhotosOpen(true)}
+                disabled={!photoCount}
+                title={isJa ? "この条件のすべてのQC写真" : "All QC photos in the current filter"}
+                className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined text-[var(--text-muted)]" style={{ fontSize: 15 }}>photo_library</span>
+                {isJa ? "QC写真" : "QC photos"}
+                <span className="tabular-nums text-[var(--text-muted)]">{photoCount == null ? "…" : photoCount.toLocaleString()}</span>
+              </button>
+            ) : null}
           />
         </div>
       </div>
+
+      {photosOpen && (
+        <QcPhotosModal
+          filter={{ dateRange, factory, collection, bans, partNumbers, advancedFilters }}
+          processLabel={(() => {
+            const p = PROCESSES.find((x) => x.key === collection);
+            return p ? (isJa ? p.labelJa : p.labelEn) : collection;
+          })()}
+          isJa={isJa}
+          onClose={() => setPhotosOpen(false)}
+        />
+      )}
 
       {drill && (
         <DefectDrilldownModal

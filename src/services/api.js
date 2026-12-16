@@ -3034,6 +3034,30 @@ export async function fetchAnalyticsDefectRecords({
   return _postJson("api/analytics-defect-records", body);
 }
 
+/**
+ * QC photos of every record in the analytics filter (pressDB: DCP photos per lot,
+ * kensaDB: inspection defect photos). countOnly returns just { count, records }.
+ */
+export async function fetchAnalyticsQcPhotos({
+  fromDate,
+  toDate,
+  collectionName = "kensaDB",
+  factoryFilter,
+  bans = [],
+  partNumbers = [],
+  advancedFilters = [],
+  countOnly = false,
+  userRole = "admin",
+  factoryAccess = [],
+}) {
+  const body = { fromDate, toDate, collectionName, countOnly, userRole, factoryAccess };
+  if (factoryFilter) body.factoryFilter = factoryFilter;
+  if (Array.isArray(bans) && bans.length > 0) body.bans = bans;
+  if (Array.isArray(partNumbers) && partNumbers.length > 0) body.partNumbers = partNumbers;
+  if (Array.isArray(advancedFilters) && advancedFilters.length > 0) body.advancedFilters = advancedFilters;
+  return _postJson("api/analytics-qc-photos", body);
+}
+
 export async function fetchMasterDbProducts(model) {
   const queryParam = model ? `?model=${encodeURIComponent(model)}` : "";
   return _getJson(`api/masterdb/products${queryParam}`);

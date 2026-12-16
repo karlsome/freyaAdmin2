@@ -17,6 +17,7 @@ export default function DefectDistributionChart({
   activeModel = "",
   onModelChange,
   onSegmentClick,
+  headerAction = null,
 }) {
   const canvasRef = useRef(null);
   const chartInstanceRef = useRef(null);
@@ -190,6 +191,7 @@ export default function DefectDistributionChart({
             </div>
           )}
 
+          {headerAction}
           <span className="rounded-[4px] bg-pink-500/10 px-2 py-0.5 text-xs font-semibold text-pink-600 dark:text-pink-400">
             {isJa ? "合計:" : "Total:"} {total.toLocaleString()}
           </span>
