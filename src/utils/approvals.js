@@ -759,7 +759,8 @@ function normalizeImageList(value) {
 }
 
 function collectMaterialLabelImages(record = {}) {
-  const images = [...normalizeImageList(record?.["材料ラベル画像"])];
+  // Newer records: every photo in materialLabelImages (first one copied to 材料ラベル画像); old: only 材料ラベル画像
+  const images = [...normalizeImageList(record?.materialLabelImages), ...normalizeImageList(record?.["材料ラベル画像"])];
 
   Object.entries(record).forEach(([key, value]) => {
     if (key !== "材料ラベル画像" && key.startsWith("材料ラベル画像")) {
@@ -767,7 +768,7 @@ function collectMaterialLabelImages(record = {}) {
     }
   });
 
-  return images;
+  return [...new Set(images)];
 }
 
 function collectMaintenancePhotos(record = {}) {

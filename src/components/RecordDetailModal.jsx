@@ -7,6 +7,7 @@ import {
   buildApprovalEditSections,
   resolveApprovalEditFieldKind,
   computeApprovalDerivedFields,
+  prepareApprovalEditDraft,
   flattenApprovalEditChanges,
 } from "../utils/approvalEdit";
 import CollapsibleSection from "./CollapsibleSection";
@@ -1515,6 +1516,7 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
         buildSections={buildApprovalEditSections}
         resolveFieldKind={resolveApprovalEditFieldKind}
         computeDraft={computeApprovalDerivedFields}
+        prepareDraft={prepareApprovalEditDraft}
         schemaContext={PROCESS_ACCENT[processName]?.db}
         hiddenFields={APPROVAL_EDIT_HIDDEN_FIELDS}
         linkedProductPaths={{ partNumberPath: "品番", serialNumberPath: "背番号" }}

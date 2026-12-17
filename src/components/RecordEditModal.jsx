@@ -192,6 +192,7 @@ export default function RecordEditModal({
   buildSections,
   resolveFieldKind,
   computeDraft,
+  prepareDraft,
   schemaContext,
   hiddenFields,
   linkedProductPaths,
@@ -233,10 +234,11 @@ export default function RecordEditModal({
       return;
     }
 
-    const nextDraft = deepClone(record);
+    let nextDraft = deepClone(record);
+    if (typeof prepareDraft === "function") nextDraft = prepareDraft(nextDraft, schemaContext) || nextDraft;
     setDraft(typeof computeDraft === "function" ? computeDraft(nextDraft, schemaContext) : nextDraft);
     setNote("");
-  }, [computeDraft, open, record, schemaContext]);
+  }, [computeDraft, prepareDraft, open, record, schemaContext]);
 
   // Escape closes the top-most modal (an open picker on top closes itself first)
   useEscapeClose(onClose, open);

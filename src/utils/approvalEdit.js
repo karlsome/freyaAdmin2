@@ -1,3 +1,5 @@
+import { getMaterialLabelImages } from "./scna";
+
 function isPlainObject(value) {
   return Object.prototype.toString.call(value) === "[object Object]";
 }
@@ -400,15 +402,31 @@ export function computeApprovalDerivedFields(draft = {}, collectionName) {
     draft.Cycle_Time = 0;
   }
 
+  // materialLabelImages is the one list the editor works on (prepareApprovalEditDraft merges the legacy
+  // 材料ラベル画像 into it on open); keep the legacy single field as its first photo, like the tablet does
   if (Array.isArray(draft.materialLabelImages)) {
     const validImages = draft.materialLabelImages.filter(Boolean);
     draft.materialLabelImages = validImages;
     draft.materialLabelImageCount = validImages.length;
     if (validImages.length) {
       draft["材料ラベル画像"] = validImages[0];
+    } else if (draft["材料ラベル画像"] !== undefined) {
+      draft["材料ラベル画像"] = "";
     }
   }
 
+  return draft;
+}
+
+// Run once when the edit modal opens, before computeApprovalDerivedFields. Old pressDB/slitDB records
+// keep their only material label photo in 材料ラベル画像 with materialLabelImages [] (or missing); newer
+// ones keep every photo in materialLabelImages and the first one again in 材料ラベル画像. Merge both into
+// materialLabelImages so the editor shows the existing photo and a new one is added after it instead
+// of replacing it. Must not run on every change, or a removed legacy photo would come back.
+export function prepareApprovalEditDraft(draft = {}) {
+  if (!draft || typeof draft !== "object") return draft;
+  if (!("materialLabelImages" in draft) && !("材料ラベル画像" in draft)) return draft;
+  draft.materialLabelImages = getMaterialLabelImages(draft);
   return draft;
 }
 

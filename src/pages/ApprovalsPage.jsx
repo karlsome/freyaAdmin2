@@ -34,6 +34,7 @@ import {
   APPROVAL_EDIT_HIDDEN_FIELDS,
   buildApprovalEditSections,
   computeApprovalDerivedFields,
+  prepareApprovalEditDraft,
   resolveApprovalEditFieldKind,
 } from "../utils/approvalEdit";
 import {
@@ -1476,6 +1477,7 @@ export default function ApprovalsPage() {
         buildSections={buildApprovalEditSections}
         resolveFieldKind={resolveApprovalEditFieldKind}
         computeDraft={computeApprovalDerivedFields}
+        prepareDraft={prepareApprovalEditDraft}
         schemaContext={editState.collectionName}
         hiddenFields={APPROVAL_EDIT_HIDDEN_FIELDS}
         linkedProductPaths={{ partNumberPath: "品番", serialNumberPath: "背番号" }}
