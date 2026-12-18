@@ -1089,6 +1089,7 @@ function FactoryContents({
             length={om.length}
             depth={om.depth}
             rotationY={om.rotationY || 0}
+            mirror={Boolean(om.mirror)}
             status={effectiveStatus(m)}
             cycle={m?.cycle ?? null}
             call={callsByMachine[om.id] || null}

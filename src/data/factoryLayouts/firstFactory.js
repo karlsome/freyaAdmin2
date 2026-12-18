@@ -6,7 +6,8 @@
  *   PSA 2 (long top→bottom)        PSA 1 (long top→bottom)
  *
  * The line model is built along local X; rotationY π/2 turns it so it runs along Z with the
- * unwinder at the bottom (+Z) and the operator side facing +X.
+ * unwinder at the bottom (+Z) and the stair at the top end. Operator side (monitors,
+ * controllers, walkway) faces the middle aisle: PSA2 faces +X, PSA1 is mirrored to face -X.
  * Status comes from the tablets (pressDB) for now: PSA data lives in the 第一工場 production
  * records, not the live feed, so both lines show idle until they get live data.
  */
@@ -16,7 +17,9 @@ const CENTER_X = (ROOM.x0 + ROOM.x1) / 2;
 const CENTER_Z = (ROOM.z0 + ROOM.z1) / 2;
 const toWorld = (x, z) => [(x - CENTER_X) / SCALE, (z - CENTER_Z) / SCALE];
 
-const PSA_LENGTH = (785 - 267) / SCALE; // ≈ 9.0
+// Drawn longer than the sketch (user: the 9-unit version looked too short); centre moved
+// down so the stair at the top end stays inside the room
+const PSA_LENGTH = 12.6;
 const PSA_DEPTH = (435 - 205) / SCALE;  // ≈ 4.0
 
 export const FIRST_FACTORY_LAYOUT = {
@@ -24,8 +27,8 @@ export const FIRST_FACTORY_LAYOUT = {
   floor: { width: (ROOM.x1 - ROOM.x0) / SCALE, depth: (ROOM.z1 - ROOM.z0) / SCALE },
   ncMachines: [],
   otherMachines: [
-    { id: "PSA2", kind: "psaLine", title: "PSA 2", pos: toWorld(320, 526), length: PSA_LENGTH, depth: PSA_DEPTH, rotationY: Math.PI / 2, badgeHeight: 4.3 },
-    { id: "PSA1", kind: "psaLine", title: "PSA 1", pos: toWorld(909, 526), length: PSA_LENGTH, depth: PSA_DEPTH, rotationY: Math.PI / 2, badgeHeight: 4.3 },
+    { id: "PSA2", kind: "psaLine", title: "PSA 2", pos: toWorld(320, 625), length: PSA_LENGTH, depth: PSA_DEPTH, rotationY: Math.PI / 2, badgeHeight: 4.3 },
+    { id: "PSA1", kind: "psaLine", title: "PSA 1", pos: toWorld(909, 625), length: PSA_LENGTH, depth: PSA_DEPTH, rotationY: Math.PI / 2, mirror: true, badgeHeight: 4.3 },
   ],
   props: [],
   zones: {},
