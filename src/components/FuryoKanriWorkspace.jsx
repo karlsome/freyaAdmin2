@@ -5,7 +5,9 @@ import {
   fetchDefectCatalog,
   fetchDefectSets,
   fetchFuryoModels,
+  fetchHinbanDefectOverrides,
   fetchModelDefectOverrides,
+  fetchProductPDFProducts,
   fetchProcessDefectDefinitions,
 } from "../services/api";
 import {
@@ -43,6 +45,8 @@ export default function FuryoKanriWorkspace({ refreshToken = 0, onFlash }) {
   const [catalog, setCatalog] = useState([]);
   const [baseLists, setBaseLists] = useState({});
   const [overrides, setOverrides] = useState([]);
+  const [hinbanOverrides, setHinbanOverrides] = useState([]);
+  const [products, setProducts] = useState([]); // masterDB 品番 / 背番号 / モデル / 工場 for the per-factory card
   const [sets, setSets] = useState([]);
   const [models, setModels] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -55,14 +59,18 @@ export default function FuryoKanriWorkspace({ refreshToken = 0, onFlash }) {
       setLoading(true);
       setError("");
       try {
-        const [nextCatalog, nextBase, nextOverrides, nextModels, nextSets] = await Promise.all([
+        const [nextCatalog, nextBase, nextOverrides, nextModels, nextSets, nextHinbanOverrides, nextProducts] = await Promise.all([
           fetchDefectCatalog(),
           fetchProcessDefectDefinitions(),
           fetchModelDefectOverrides(),
           fetchFuryoModels(),
           fetchDefectSets(),
+          fetchHinbanDefectOverrides(),
+          fetchProductPDFProducts(),
         ]);
         if (cancelled) return;
+        setHinbanOverrides(nextHinbanOverrides);
+        setProducts(Array.isArray(nextProducts) ? nextProducts : []);
         setCatalog(nextCatalog);
         setBaseLists(Object.fromEntries(nextBase.map((doc) => [doc.process, doc])));
         setOverrides(nextOverrides);
@@ -217,7 +225,7 @@ export default function FuryoKanriWorkspace({ refreshToken = 0, onFlash }) {
           catalog={catalog}
           usage={usage}
           baseLists={baseLists}
-          overrides={overrides}
+          overrides={[...overrides, ...hinbanOverrides]}
           sets={sets}
           canEdit={editable}
           username={username}
@@ -232,6 +240,7 @@ export default function FuryoKanriWorkspace({ refreshToken = 0, onFlash }) {
           catalog={catalog}
           catalogById={catalogById}
           overrides={overrides}
+          hinbanOverrides={hinbanOverrides}
           canEdit={editable}
           username={username}
           onFlash={onFlash}
@@ -240,9 +249,17 @@ export default function FuryoKanriWorkspace({ refreshToken = 0, onFlash }) {
           onOverridesUpdated={(updated) => {
             setOverrides((current) => {
               let next = [...current];
-              updated.forEach((doc) => {
+              updated.filter((doc) => !doc.hinban).forEach((doc) => {
                 next = next.filter((x) => !(x.process === doc.process && x.model === doc.model));
                 if (!doc.removed) next.push(doc);
+              });
+              return next;
+            });
+            setHinbanOverrides((current) => {
+              let next = [...current];
+              updated.filter((doc) => doc.hinban).forEach(({ hinban, ...doc }) => {
+                next = next.filter((x) => !(x.process === doc.process && x.品番 === hinban));
+                if (!doc.removed) next.push({ ...doc, 品番: hinban });
               });
               return next;
             });
@@ -260,8 +277,10 @@ export default function FuryoKanriWorkspace({ refreshToken = 0, onFlash }) {
           baseIds={baseLists[section]?.items || [DEFECT_OTHER_ID]}
           baseMeta={baseLists[section]}
           overrides={overrides.filter((doc) => doc.process === section)}
+          hinbanOverrides={hinbanOverrides.filter((doc) => doc.process === section)}
           sets={sets}
           models={models}
+          products={products}
           canEdit={editable}
           username={username}
           onDirtyChange={setDirty}
@@ -273,6 +292,13 @@ export default function FuryoKanriWorkspace({ refreshToken = 0, onFlash }) {
             setOverrides((current) => {
               const rest = current.filter((x) => !(x.process === section && x.model === model));
               return doc ? [...rest, doc] : rest;
+            });
+          }}
+          onHinbanOverridesSaved={(hinbans, doc) => {
+            const changed = new Set(hinbans);
+            setHinbanOverrides((current) => {
+              const rest = current.filter((x) => !(x.process === section && changed.has(x.品番)));
+              return doc ? [...rest, ...hinbans.map((hinban) => ({ ...doc, 品番: hinban }))] : rest;
             });
           }}
         />

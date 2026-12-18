@@ -1896,6 +1896,18 @@ export async function saveModelDefectOverride({ process, model, sources, hidden,
   return _postJson("modelDefectOverrides", { process, model, sources, hidden, extras, username });
 }
 
+// Per-品番 settings (set from the per-factory card): [{ process, 品番, 工場, sources, hidden, extras, ... }]
+export async function fetchHinbanDefectOverrides(process = "") {
+  const query = process ? `?${new URLSearchParams({ process }).toString()}` : "";
+  const result = await _getJson(`hinbanDefectOverrides${query}`);
+  return Array.isArray(result) ? result : [];
+}
+
+// Same setting for every listed 品番; remove: true (or a base-only setting) deletes their settings
+export async function saveHinbanDefectOverrides({ process, hinbans, factory, sources, hidden, extras, remove = false, username }) {
+  return _postJson("hinbanDefectOverrides", { process, hinbans, factory, sources, hidden, extras, remove, username });
+}
+
 // Defect sets (不良セット): named groups of master defects, shared across processes
 export async function fetchDefectSets() {
   const result = await _getJson("defectSets");

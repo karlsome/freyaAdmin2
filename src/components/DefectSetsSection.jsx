@@ -258,16 +258,23 @@ function SetUsageModal({ set, usedBy, busy, onDetach, onDetachAll, onDelete, onC
               <tr>
                 <th className="w-12 py-2 pr-3">#</th>
                 <th className="py-2 pr-3">{isJa ? "工程" : "Process"}</th>
-                <th className="py-2 pr-3">{isJa ? "モデル" : "Model"}</th>
+                <th className="py-2 pr-3">{isJa ? "モデル / 品番" : "Model / 品番"}</th>
                 <th className="w-24 py-2" />
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border)]">
               {usedBy.map((target, index) => (
-                <tr key={`${target.process}-${target.model}`}>
+                <tr key={`${target.process}-${target.model || `h:${target.hinban}`}`}>
                   <td className="py-2 pr-3 font-mono text-[var(--text-muted)]">{index + 1}</td>
                   <td className="py-2 pr-3 text-[var(--text-secondary)]">{processLabel(target.process, isJa)}</td>
-                  <td className="py-2 pr-3 font-mono font-medium text-[var(--text-primary)]">{target.model}</td>
+                  <td className="py-2 pr-3 font-mono font-medium text-[var(--text-primary)]">
+                    {target.model || (
+                      <>
+                        <span className="mr-1.5 rounded-[4px] bg-primary/10 px-1 py-px font-sans text-[10px] font-semibold text-primary">品番</span>
+                        {target.hinban}
+                      </>
+                    )}
+                  </td>
                   <td className="py-2 text-right">
                     <button
                       type="button"
@@ -289,7 +296,7 @@ function SetUsageModal({ set, usedBy, busy, onDetach, onDetachAll, onDelete, onC
 }
 
 // 不良セット section of the master: named groups of defects that models can use as list sources
-export default function DefectSetsSection({ sets = [], catalog = [], catalogById, overrides = [], canEdit = false, username = "", onSetSaved, onSetDeleted, onOverridesUpdated, onFlash }) {
+export default function DefectSetsSection({ sets = [], catalog = [], catalogById, overrides = [], hinbanOverrides = [], canEdit = false, username = "", onSetSaved, onSetDeleted, onOverridesUpdated, onFlash }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
 
@@ -299,10 +306,15 @@ export default function DefectSetsSection({ sets = [], catalog = [], catalogById
   const [usageSetId, setUsageSetId] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const usageOf = (setId) => overrides
-    .filter((doc) => (doc.sources || []).includes(setId))
-    .map((doc) => ({ process: doc.process, model: doc.model }))
-    .sort((a, b) => a.process.localeCompare(b.process) || a.model.localeCompare(b.model, "ja"));
+  // Models and 品番 (per-factory card) whose sources include the set
+  const usageOf = (setId) => [
+    ...overrides
+      .filter((doc) => (doc.sources || []).includes(setId))
+      .map((doc) => ({ process: doc.process, model: doc.model })),
+    ...hinbanOverrides
+      .filter((doc) => (doc.sources || []).includes(setId))
+      .map((doc) => ({ process: doc.process, hinban: doc.品番 })),
+  ].sort((a, b) => a.process.localeCompare(b.process) || (a.model ? 0 : 1) - (b.model ? 0 : 1) || String(a.model || a.hinban).localeCompare(String(b.model || b.hinban), "ja"));
   const usageSet = sets.find((set) => set.id === usageSetId) || null;
 
   function flash(type, message) {
@@ -436,7 +448,7 @@ export default function DefectSetsSection({ sets = [], catalog = [], catalogById
                     onClick={(event) => { if (!used.length) return; event.stopPropagation(); setUsageSetId(set.id); }}
                     className={`font-mono text-xs ${used.length ? "text-[var(--freya-blue)] hover:underline" : "text-[var(--text-muted)]"}`}
                   >
-                    {used.length} {isJa ? "モデル" : "models"}
+                    {used.length} {isJa ? "件" : "used"}
                   </button>
                 </td>
                 {canEdit && (
