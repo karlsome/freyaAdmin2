@@ -1,6 +1,7 @@
 import { KOSE_LAYOUT, KOSE_MACHINE_IDS, getMachinePosition as getKoseMachinePosition } from "./kose";
 import { SCNA_LAYOUT, SCNA_MACHINE_IDS, getScnaMachinePosition, resolveScnaMachineId } from "./scna";
 import { KURACHI_LAYOUT, KURACHI_MACHINE_IDS, getKurachiMachinePosition } from "./kurachi";
+import { FIRST_FACTORY_LAYOUT, FIRST_FACTORY_MACHINE_IDS, getFirstFactoryMachinePosition } from "./firstFactory";
 
 /**
  * Factories with a hand-made 3D floor map. Every other factory gets the automatic 2D floor plan
@@ -25,6 +26,12 @@ const LAYOUTS = {
     layout: KURACHI_LAYOUT,
     getMachinePosition: getKurachiMachinePosition,
   },
+  [FIRST_FACTORY_LAYOUT.factory]: {
+    has3D: true,
+    machineIds: FIRST_FACTORY_MACHINE_IDS,
+    layout: FIRST_FACTORY_LAYOUT,
+    getMachinePosition: getFirstFactoryMachinePosition,
+  },
 };
 
 export const DEFAULT_FACTORY = KOSE_LAYOUT.factory;
@@ -33,6 +40,7 @@ export const DEFAULT_3D_FACTORIES = [
   { factory: KOSE_LAYOUT.factory, hasCycleSensors: true, has3D: true },
   { factory: SCNA_LAYOUT.factory, hasCycleSensors: true, has3D: true },
   { factory: KURACHI_LAYOUT.factory, hasCycleSensors: false, has3D: true },
+  { factory: FIRST_FACTORY_LAYOUT.factory, hasCycleSensors: false, has3D: true },
 ];
 
 export function getFactoryLayout(factory) {

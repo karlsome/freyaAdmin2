@@ -7,6 +7,7 @@ import NcCutter from "./NcCutter";
 import ManasMachine from "./ManasMachine";
 import { PsaMachine, SrsMachine, KensaTable } from "./ScnaMachines";
 import { SewingMachine, LaserCutter, CameraFrame, ClickerPress } from "./KurachiMachines";
+import { PsaLine } from "./FirstFactoryMachines";
 import KensaBadge from "./KensaBadge";
 import { kensaStatus, kensaTodayFor } from "./kensaLive";
 import SensorMarker from "./SensorMarker";
@@ -1076,10 +1077,10 @@ function FactoryContents({
         return <StaticGroup key={`camframe-${nc.id}`}><CameraFrame position={nc.pos} length={length} depth={depth} rotationY={nc.rotationY || 0} /></StaticGroup>;
       })}
 
-      {/* 倉知 RPSW sewing line + ALC02 laser */}
+      {/* 倉知 RPSW sewing line + ALC02 laser, 第一工場 PSA lines */}
       {otherMachines.map((om) => {
         const m = machinesById[om.id];
-        const Model = om.kind === "laser" ? LaserCutter : SewingMachine;
+        const Model = om.kind === "laser" ? LaserCutter : om.kind === "psaLine" ? PsaLine : SewingMachine;
         return (
           <Model
             key={om.id}
