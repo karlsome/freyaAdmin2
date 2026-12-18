@@ -22,16 +22,45 @@ const toWorld = (x, z) => [(x - CENTER_X) / SCALE, (z - CENTER_Z) / SCALE];
 const PSA_LENGTH = 12.6;
 const PSA_DEPTH = (435 - 205) / SCALE;  // ≈ 4.0
 
+const FLOOR_W = (ROOM.x1 - ROOM.x0) / SCALE; // ≈ 15.8
+const FLOOR_D = (ROOM.z1 - ROOM.z0) / SCALE; // ≈ 18.4
+
+// Curing room right next to the main room on the left (from the user's sketch), sharing its wall
+const CURING = { w: 8.5, d: 6.5, z: -2.4 };
+const CURING_X = -FLOOR_W / 2 - CURING.w / 2;
+
 export const FIRST_FACTORY_LAYOUT = {
   factory: "第一工場",
-  floor: { width: (ROOM.x1 - ROOM.x0) / SCALE, depth: (ROOM.z1 - ROOM.z0) / SCALE },
+  floor: {
+    width: FLOOR_W,
+    depth: FLOOR_D,
+    // sensors / cameras can be dragged into the curing room too
+    bounds: { x0: -FLOOR_W / 2 - CURING.w, x1: FLOOR_W / 2, z0: -FLOOR_D / 2, z1: FLOOR_D / 2 },
+  },
+  // Frame the main room + curing room together
+  cameraView: {
+    target: [-CURING.w / 2, 0, 0.25],
+    span: { width: FLOOR_W + CURING.w, depth: FLOOR_D },
+  },
   ncMachines: [],
   otherMachines: [
     { id: "PSA2", kind: "psaLine", title: "PSA 2", pos: toWorld(320, 625), length: PSA_LENGTH, depth: PSA_DEPTH, rotationY: Math.PI / 2, badgeHeight: 4.3 },
     { id: "PSA1", kind: "psaLine", title: "PSA 1", pos: toWorld(909, 625), length: PSA_LENGTH, depth: PSA_DEPTH, rotationY: Math.PI / 2, mirror: true, badgeHeight: 4.3 },
   ],
   props: [],
-  zones: {},
+  zones: {
+    // Pallets of standing rolls, same as the SCNA roll storage
+    curingRoom: {
+      pos: [CURING_X, CURING.z],
+      size: [CURING.w, CURING.d],
+      cols: 3,
+      rows: 3,
+      pitch: [2.1, 1.75],
+      palletOffset: [-0.6, 0.35],
+      labelEn: "Curing Room",
+      labelJa: "養生室",
+    },
+  },
   defaultSpecs: {},
   pairs: [],
   sensors: [],

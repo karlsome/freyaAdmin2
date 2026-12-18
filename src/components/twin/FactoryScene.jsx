@@ -74,8 +74,9 @@ function CameraRig({
   const overview = useMemo(() => {
     const aspect = size.width / Math.max(1, size.height);
     const k = 2 * Math.tan((40 * Math.PI) / 360);
-    const fWidth = floor?.width || KOSE_LAYOUT.floor.width;
-    const fDepth = floor?.depth || KOSE_LAYOUT.floor.depth;
+    // cameraView.span frames more than the main floor (e.g. 第一工場 curing room next to it)
+    const fWidth = cameraView?.span?.width || floor?.width || KOSE_LAYOUT.floor.width;
+    const fDepth = cameraView?.span?.depth || floor?.depth || KOSE_LAYOUT.floor.depth;
     const depthSpan = Math.max(18.8, (swapAxes ? fWidth : fDepth) + 3.6);
     const widthSpan = (swapAxes ? fDepth : fWidth) + 3.6;
     const dist = Math.max(depthSpan / k, widthSpan / (k * aspect)) * 1.08 * (window.__twinOverviewScale ?? 1);
@@ -83,7 +84,7 @@ function CameraRig({
       pos: defaultTarget.map((t, i) => t + viewDir[i] * dist),
       target: defaultTarget,
     };
-  }, [size.width, size.height, floor?.width, floor?.depth, swapAxes, defaultTarget, viewDir]);
+  }, [size.width, size.height, floor?.width, floor?.depth, cameraView?.span?.width, cameraView?.span?.depth, swapAxes, defaultTarget, viewDir]);
 
   const didInitRef = useRef(false);
   const prevCameraViewRef = useRef(cameraView);
@@ -326,10 +327,11 @@ const ROLL_MATS = [STORAGE_ROLL_MAT_A, STORAGE_ROLL_MAT_B, STORAGE_ROLL_MAT_C];
 const RollStorageZone = memo(function RollStorageZone({ zone, isJa }) {
   if (!zone) return null;
   const { pos } = zone;
+  const pallets = zone.pallets || ROLL_STORAGE_PALLETS;
 
   return (
     <group position={[pos[0], 0, pos[1]]}>
-      {ROLL_STORAGE_PALLETS.map(({ px, pz, heights }, pIdx) => (
+      {pallets.map(({ px, pz, heights }, pIdx) => (
         <group key={`${px}-${pz}`} position={[px, 0, pz]}>
           {/* Wooden pallet stringers & top deck */}
           {[-0.48, 0, 0.48].map((sz) => (
@@ -352,12 +354,73 @@ const RollStorageZone = memo(function RollStorageZone({ zone, isJa }) {
         </group>
       ))}
 
-      <SceneLabel
-        position={[0, 1.55, 0]}
-        icon="album"
-        text={isJa ? zone.labelJa || "ROLL STORAGE" : zone.labelEn || "ROLL STORAGE"}
-        tone="blue"
-      />
+      {zone.label !== false && (
+        <SceneLabel
+          position={[0, 1.55, 0]}
+          icon="album"
+          text={isJa ? zone.labelJa || "ROLL STORAGE" : zone.labelEn || "ROLL STORAGE"}
+          tone="blue"
+        />
+      )}
+    </group>
+  );
+});
+
+/* ── 第一工場 curing room: its own floor + low walls next to the main room, pallets of
+      standing rolls (same pallets / rolls as the SCNA roll storage) laid out in a grid. ── */
+const CuringRoomZone = memo(function CuringRoomZone({ zone, colors, isJa }) {
+  const { pos, size } = zone;
+  const [w, d] = size;
+  const wall = 0.08;
+  const cols = zone.cols || 3;
+  const rows = zone.rows || 3;
+  const pitchX = zone.pitch?.[0] || 2.0;
+  const pitchZ = zone.pitch?.[1] || 1.75;
+  const pallets = [];
+  for (let c = 0; c < cols; c += 1) {
+    for (let r = 0; r < rows; r += 1) {
+      const k = c * rows + r;
+      pallets.push({
+        px: (c - (cols - 1) / 2) * pitchX,
+        pz: (r - (rows - 1) / 2) * pitchZ,
+        heights: [0, 1, 2, 3].map((i) => 0.78 + (((k * 7 + i * 3) % 6) * 0.036)),
+      });
+    }
+  }
+  // Walls on the 3 outer sides; the side touching the main room (+X) is the main room's wall
+  const walls = [
+    [0, -d / 2, w + wall, wall],
+    [0, d / 2, w + wall, wall],
+    [-w / 2, 0, wall, d],
+  ];
+  return (
+    <group position={[pos[0], 0, pos[1]]}>
+      <StaticGroup>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]} receiveShadow>
+          <planeGeometry args={[w, d]} />
+          <meshStandardMaterial color={colors.floor} roughness={0.95} />
+        </mesh>
+        <Grid
+          position={[0, 0.005, 0]}
+          args={[w, d]}
+          cellSize={0.5}
+          cellThickness={0.6}
+          cellColor={colors.cell}
+          sectionSize={2}
+          sectionThickness={1}
+          sectionColor={colors.section}
+          fadeDistance={90}
+          fadeStrength={0}
+        />
+        {walls.map(([x, z, ww, dd], i) => (
+          <mesh key={i} position={[x, 0.15, z]}>
+            <boxGeometry args={[ww, 0.3, dd]} />
+            <meshStandardMaterial color={colors.wall} roughness={0.8} />
+          </mesh>
+        ))}
+        <RollStorageZone zone={{ pos: zone.palletOffset || [0, 0], pallets, label: false }} isJa={isJa} />
+      </StaticGroup>
+      <SceneLabel position={[0, 1.6, -d / 2 + 0.6]} icon="ac_unit" text={isJa ? zone.labelJa : zone.labelEn} tone="blue" />
     </group>
   );
 });
@@ -901,6 +964,12 @@ function FloorDragTracker({ floor = KOSE_LAYOUT.floor, activeDrag, onUpdatePosit
 
     const hw = (floor?.width || KOSE_LAYOUT.floor.width) / 2 - 0.5;
     const hd = (floor?.depth || KOSE_LAYOUT.floor.depth) / 2 - 0.5;
+    // floor.bounds widens the drag area past the main floor (e.g. into the 第一工場 curing room)
+    const b = floor?.bounds;
+    const minX = b ? b.x0 + 0.5 : -hw;
+    const maxX = b ? b.x1 - 0.5 : hw;
+    const minZ = b ? b.z0 + 0.5 : -hd;
+    const maxZ = b ? b.z1 - 0.5 : hd;
 
     const handlePointerMove = (e) => {
       if (!onUpdatePosition || !gl?.domElement) return;
@@ -915,8 +984,8 @@ function FloorDragTracker({ floor = KOSE_LAYOUT.floor, activeDrag, onUpdatePosit
       const hit = _raycaster.ray.intersectPlane(FLOOR_PLANE, _hit);
       if (!hit) return;
 
-      const x = Math.max(-hw, Math.min(hw, hit.x));
-      const z = Math.max(-hd, Math.min(hd, hit.z));
+      const x = Math.max(minX, Math.min(maxX, hit.x));
+      const z = Math.max(minZ, Math.min(maxZ, hit.z));
       const roundedX = Math.round(x * 20) / 20;
       const roundedZ = Math.round(z * 20) / 20;
       onUpdatePosition(activeDrag.type, activeDrag.id, [roundedX, roundedZ]);
@@ -1013,6 +1082,7 @@ function FactoryContents({
 
       {/* SCNA decorative zones (ROLL STORAGE, OFFICE, ENTRANCE/EXIT 1 & 2, KENSA TABLES) */}
       {layout.zones?.rollStorage && <RollStorageZone zone={layout.zones.rollStorage} isJa={isJa} />}
+      {layout.zones?.curingRoom && <CuringRoomZone zone={layout.zones.curingRoom} colors={colors} isJa={isJa} />}
       {layout.zones?.office && <StaticGroup><OfficeZone zone={layout.zones.office} isJa={isJa} /></StaticGroup>}
       {(layout.zones?.entrances || []).map((ent) => (
         <StaticGroup key={ent.id}><EntranceZone entrance={ent} isJa={isJa} /></StaticGroup>
