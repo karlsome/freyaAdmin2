@@ -10,6 +10,9 @@ export default function ProductPDFUploadPanel({
   selectedModel,
   modelOptions = [],
   onSelectedModelChange,
+  selectedFactory = "",
+  factoryOptions = [],
+  onSelectedFactoryChange,
   selectedSerialNumbers = [],
   productMap,
   onOpenProductSelector,
@@ -71,7 +74,8 @@ export default function ProductPDFUploadPanel({
                 className="h-9 w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text-primary)] outline-none transition focus:border-[var(--freya-blue)]"
               >
                 <option value="model">{isJa ? "モデル (Model)" : "Model"}</option>
-                <option value="serial">{isJa ? "背番号 (Serial Number)" : "Serial Number (背番号)"}</option>
+                <option value="factory">{isJa ? "工場 (Factory)" : "Factory (工場)"}</option>
+                <option value="serial">{isJa ? "背番号・品番 (Serial / Part Number)" : "Serial / Part Number (背番号・品番)"}</option>
               </select>
             </div>
 
@@ -88,6 +92,22 @@ export default function ProductPDFUploadPanel({
                   <option value="">{isJa ? "モデルを選択…" : "Select model…"}</option>
                   {modelOptions.map((model) => (
                     <option key={model} value={model}>{model}</option>
+                  ))}
+                </select>
+              </div>
+            ) : filterType === "factory" ? (
+              <div>
+                <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+                  {isJa ? "工場" : "Factory"}
+                </label>
+                <select
+                  value={selectedFactory}
+                  onChange={(event) => onSelectedFactoryChange(event.target.value)}
+                  className="h-9 w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text-primary)] outline-none transition focus:border-[var(--freya-blue)]"
+                >
+                  <option value="">{isJa ? "工場を選択…" : "Select factory…"}</option>
+                  {factoryOptions.map((factory) => (
+                    <option key={factory} value={factory}>{factory}</option>
                   ))}
                 </select>
               </div>
@@ -138,7 +158,7 @@ export default function ProductPDFUploadPanel({
               return (
                 <span key={serialNumber} className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--freya-blue)]/30 bg-[var(--freya-blue)]/10 px-2.5 py-1 text-xs font-semibold text-[var(--freya-blue)]">
                   <span>{serialNumber}</span>
-                  {product?.品番 && <span className="opacity-70">{product.品番}</span>}
+                  {product?.品番 && product.品番 !== serialNumber && <span className="opacity-70">{product.品番}</span>}
                   <button
                     type="button"
                     onClick={() => onRemoveSelectedSerial(serialNumber)}
@@ -216,8 +236,8 @@ export default function ProductPDFUploadPanel({
               </div>
               <div className="mt-1 text-xs text-[var(--text-secondary)]">
                 {isJa
-                  ? "複数のPDFを選択し、選択された背番号セットとファイル名を自動照合・確認します。"
-                  : "Select multiple PDFs and review filename matches against the selected 背番号 set."}
+                  ? "複数のPDFを選択し、選択された製品の背番号または品番とファイル名を自動照合・確認します。"
+                  : "Select multiple PDFs and review filename matches against the selected products' 背番号 or 品番."}
               </div>
               <input
                 key={bulkFiles.map((file) => file.name).join("|") || "bulk-empty"}

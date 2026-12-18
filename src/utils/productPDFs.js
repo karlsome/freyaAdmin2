@@ -41,14 +41,18 @@ export function getProductPDFTypeMeta(typeKey = DEFAULT_PRODUCT_PDF_TYPE) {
   return PRODUCT_PDF_TYPES.find((type) => type.key === typeKey) || PRODUCT_PDF_TYPES[0];
 }
 
+// A product's key in productPDFsDB.背番号Array: its 背番号, or its 品番 when it has
+// no 背番号 (some 肥田瀬 parts have none).
+export function getProductKey(product = {}) {
+  const serial = String(product?.背番号 || "").trim();
+  if (serial) return serial;
+  return String(product?.品番 || "").trim();
+}
+
 export function sortProductRecords(products = []) {
   return [...products]
     .filter((product) => product && typeof product === "object")
-    .sort((left, right) => {
-      const leftSerial = String(left.背番号 || "");
-      const rightSerial = String(right.背番号 || "");
-      return leftSerial.localeCompare(rightSerial, "ja");
-    });
+    .sort((left, right) => getProductKey(left).localeCompare(getProductKey(right), "ja"));
 }
 
 export function getProductPDFModelOptions(products = []) {
@@ -57,18 +61,27 @@ export function getProductPDFModelOptions(products = []) {
   );
 }
 
-export function filterSelectableProducts(products = [], { searchTerm = "", filterType = "model", selectedModel = "" } = {}) {
+export function getProductPDFFactoryOptions(products = []) {
+  return [...new Set(products.map((product) => String(product?.工場 || "").trim()).filter(Boolean))].sort((left, right) =>
+    left.localeCompare(right, "ja")
+  );
+}
+
+export function filterSelectableProducts(
+  products = [],
+  { searchTerm = "", filterType = "model", selectedModel = "", selectedFactory = "" } = {}
+) {
   const normalizedSearch = String(searchTerm || "").trim().toLowerCase();
 
   return sortProductRecords(products).filter((product) => {
-    if (!product?.背番号) return false;
+    if (!getProductKey(product)) return false;
 
-    const matchesModel = filterType !== "model" || !selectedModel || product.モデル === selectedModel;
-    if (!matchesModel) return false;
+    if (filterType === "model" && selectedModel && product.モデル !== selectedModel) return false;
+    if (filterType === "factory" && selectedFactory && String(product.工場 || "").trim() !== selectedFactory) return false;
 
     if (!normalizedSearch) return true;
 
-    const haystack = [product.背番号, product.品番, product.モデル]
+    const haystack = [product.背番号, product.品番, product.モデル, product.工場]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
@@ -77,19 +90,27 @@ export function filterSelectableProducts(products = [], { searchTerm = "", filte
   });
 }
 
+function uniqueKeys(products = []) {
+  return [...new Set(products.map(getProductKey).filter(Boolean))];
+}
+
 export function getProductSelectionForModel(products = [], model = "") {
   if (!model) return [];
-  return sortProductRecords(products)
-    .filter((product) => product?.モデル === model && product?.背番号)
-    .map((product) => String(product.背番号));
+  return uniqueKeys(sortProductRecords(products).filter((product) => product?.モデル === model));
+}
+
+export function getProductSelectionForFactory(products = [], factory = "") {
+  if (!factory) return [];
+  return uniqueKeys(sortProductRecords(products).filter((product) => String(product?.工場 || "").trim() === factory));
 }
 
 export function getProductRecordMap(products = []) {
-  return new Map(
-    sortProductRecords(products)
-      .filter((product) => product?.背番号)
-      .map((product) => [String(product.背番号), product])
-  );
+  const map = new Map();
+  sortProductRecords(products).forEach((product) => {
+    const key = getProductKey(product);
+    if (key && !map.has(key)) map.set(key, product);
+  });
+  return map;
 }
 
 export function parseSearchTokens(value = "") {
@@ -137,22 +158,45 @@ export function getProductPDFItemId(item = {}) {
   return item?._id?.$oid || item?._id || item?.id || item?.documentId || "";
 }
 
-export function findProductPDFMatches(fileName, serialNumbers = []) {
-  const normalizedFileName = String(fileName || "").toUpperCase();
-  return serialNumbers.filter((serial) => normalizedFileName.includes(String(serial || "").toUpperCase()));
+// Filenames often drop or change separators ("62431-60090" vs "6243160090", and a 品番
+// with "/" cannot be a filename as-is), so compare with separators removed.
+function normalizeMatchText(value) {
+  return String(value || "").toUpperCase().replace(/[\s\-_./\\・－]/g, "");
 }
 
-export function buildBulkMatch(files = [], serialNumbers = []) {
+// Returns the product keys whose 背番号 or 品番 appears in the filename.
+// productMap: key -> product record (used to look up the 品番 of each key).
+export function findProductPDFMatches(fileName, productKeys = [], productMap = new Map()) {
+  const normalizedFileName = normalizeMatchText(fileName);
+  const hits = [];
+
+  productKeys.forEach((key) => {
+    const product = productMap.get(key);
+    const terms = [...new Set([key, product?.背番号, product?.品番].map(normalizeMatchText).filter(Boolean))];
+    const matchedTerms = terms.filter((term) => normalizedFileName.includes(term));
+    if (!matchedTerms.length) return;
+    const longest = matchedTerms.reduce((best, term) => (term.length > best.length ? term : best), "");
+    hits.push({ key, term: longest });
+  });
+
+  // When one match is part of a longer one (e.g. 品番 "62431-60090" inside
+  // "62431-60090-BE2-C0"), keep only the longer, more specific match.
+  return hits
+    .filter((hit) => !hits.some((other) => other.key !== hit.key && other.term.length > hit.term.length && other.term.includes(hit.term)))
+    .map((hit) => hit.key);
+}
+
+export function buildBulkMatch(files = [], productKeys = [], productMap = new Map()) {
   const matched = [];
   const toAssign = [];
-  const matchedSerials = new Set();
+  const matchedKeys = new Set();
 
   files.forEach((file) => {
-    const matches = findProductPDFMatches(file?.name, serialNumbers);
+    const matches = findProductPDFMatches(file?.name, productKeys, productMap);
 
     if (matches.length === 1) {
       matched.push({ file, serialNumber: matches[0] });
-      matchedSerials.add(matches[0]);
+      matchedKeys.add(matches[0]);
       return;
     }
 
@@ -162,7 +206,7 @@ export function buildBulkMatch(files = [], serialNumbers = []) {
   return {
     matched,
     toAssign,
-    unassignedSerials: serialNumbers.filter((serial) => !matchedSerials.has(serial)),
+    unassignedSerials: productKeys.filter((key) => !matchedKeys.has(key)),
   };
 }
 

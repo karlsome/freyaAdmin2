@@ -19,9 +19,11 @@ import {
   convertPdfFileToPreviewImage,
   DEFAULT_PRODUCT_PDF_TYPE,
   getProductPDFItemId,
+  getProductPDFFactoryOptions,
   getProductPDFModelOptions,
   getProductPDFTypeMeta,
   getProductRecordMap,
+  getProductSelectionForFactory,
   getProductSelectionForModel,
   parseSearchTokens,
   PRODUCT_PDF_TYPES,
@@ -71,6 +73,7 @@ export default function ProductPDFsWorkspace({ refreshToken = 0, onFlash }) {
   const [uploadExpanded, setUploadExpanded] = useState(false);
   const [filterType, setFilterType] = useState("model");
   const [selectedModel, setSelectedModel] = useState("");
+  const [selectedFactory, setSelectedFactory] = useState("");
   const [selectedSerialNumbers, setSelectedSerialNumbers] = useState([]);
   const [singleFile, setSingleFile] = useState(null);
   const [bulkFiles, setBulkFiles] = useState([]);
@@ -93,6 +96,7 @@ export default function ProductPDFsWorkspace({ refreshToken = 0, onFlash }) {
   const deferredSearchInput = useDeferredValue(searchInput);
   const activeTypeMeta = getProductPDFTypeMeta(activeType);
   const modelOptions = getProductPDFModelOptions(products);
+  const factoryOptions = getProductPDFFactoryOptions(products);
   const productMap = getProductRecordMap(products);
   const currentLinkedProducts = new Set(
     items.flatMap((item) => (Array.isArray(item?.背番号Array) ? item.背番号Array : [])).filter(Boolean)
@@ -333,7 +337,13 @@ export default function ProductPDFsWorkspace({ refreshToken = 0, onFlash }) {
   function handleFilterTypeChange(nextFilterType) {
     setFilterType(nextFilterType);
     setSelectedModel("");
+    setSelectedFactory("");
     setSelectedSerialNumbers([]);
+  }
+
+  function handleSelectedFactoryChange(nextFactory) {
+    setSelectedFactory(nextFactory);
+    setSelectedSerialNumbers(getProductSelectionForFactory(products, nextFactory));
   }
 
   function handleSelectedModelChange(nextModel) {
@@ -388,6 +398,7 @@ export default function ProductPDFsWorkspace({ refreshToken = 0, onFlash }) {
       await uploadPreparedFile(file, serialNumbers, resolutions);
       setSingleFile(null);
       setSelectedModel("");
+      setSelectedFactory("");
       setSelectedSerialNumbers([]);
       publishFlash("success", isJa ? `${activeTypeMeta.label} PDFを正常にアップロードしました。` : `${activeTypeMeta.label} PDF uploaded successfully.`);
       refreshLists();
@@ -471,7 +482,7 @@ export default function ProductPDFsWorkspace({ refreshToken = 0, onFlash }) {
       return;
     }
 
-    setBulkMatchState(buildBulkMatch(bulkFiles, selectedSerialNumbers));
+    setBulkMatchState(buildBulkMatch(bulkFiles, selectedSerialNumbers, productMap));
   }
 
   async function handleConfirmBulkAssignments(assignments) {
@@ -681,6 +692,9 @@ export default function ProductPDFsWorkspace({ refreshToken = 0, onFlash }) {
             selectedModel={selectedModel}
             modelOptions={modelOptions}
             onSelectedModelChange={handleSelectedModelChange}
+            selectedFactory={selectedFactory}
+            factoryOptions={factoryOptions}
+            onSelectedFactoryChange={handleSelectedFactoryChange}
             selectedSerialNumbers={selectedSerialNumbers}
             productMap={productMap}
             onOpenProductSelector={() => setSelectorOpen(true)}
@@ -741,6 +755,7 @@ export default function ProductPDFsWorkspace({ refreshToken = 0, onFlash }) {
         products={products}
         filterType={filterType}
         selectedModel={selectedModel}
+        selectedFactory={selectedFactory}
         selectedSerialNumbers={selectedSerialNumbers}
         onClose={() => setSelectorOpen(false)}
         onConfirm={(nextSelection) => {
@@ -760,6 +775,7 @@ export default function ProductPDFsWorkspace({ refreshToken = 0, onFlash }) {
         open={!!bulkMatchState}
         matchData={bulkMatchState}
         selectedSerialNumbers={selectedSerialNumbers}
+        productMap={productMap}
         onClose={() => setBulkMatchState(null)}
         onConfirm={handleConfirmBulkAssignments}
       />

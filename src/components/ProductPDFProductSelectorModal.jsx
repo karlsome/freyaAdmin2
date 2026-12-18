@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "../contexts/LanguageContext";
-import { filterSelectableProducts } from "../utils/productPDFs";
+import { filterSelectableProducts, getProductKey } from "../utils/productPDFs";
 import EmptyState from "./EmptyState";
 import IconButton from "./IconButton";
 import useEscapeClose from "../hooks/useEscapeClose";
@@ -10,6 +10,7 @@ export default function ProductPDFProductSelectorModal({
   products = [],
   filterType = "model",
   selectedModel = "",
+  selectedFactory = "",
   selectedSerialNumbers = [],
   onClose,
   onConfirm,
@@ -50,10 +51,9 @@ export default function ProductPDFProductSelectorModal({
     searchTerm,
     filterType,
     selectedModel,
+    selectedFactory,
   });
-  const visibleSerialNumbers = visibleProducts
-    .map((product) => String(product?.背番号 || ""))
-    .filter(Boolean);
+  const visibleSerialNumbers = [...new Set(visibleProducts.map(getProductKey).filter(Boolean))];
 
   function toggleSelection(serialNumber) {
     setDraftSelection((current) => {
@@ -75,7 +75,7 @@ export default function ProductPDFProductSelectorModal({
                   {isJa ? "製品選択" : "Product Selector"}
                 </div>
                 <h3 className="mt-0.5 text-base font-bold text-[var(--text-primary)]">
-                  {isJa ? "背番号で製品を選択" : "Select Products by 背番号"}
+                  {isJa ? "背番号・品番で製品を選択" : "Select Products by 背番号 / 品番"}
                 </h3>
                 <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                   {isJa
@@ -91,7 +91,7 @@ export default function ProductPDFProductSelectorModal({
               type="text"
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder={isJa ? "背番号、品番、またはモデルで検索" : "Search by 背番号, 品番, or モデル"}
+              placeholder={isJa ? "背番号、品番、モデル、または工場で検索" : "Search by 背番号, 品番, モデル, or 工場"}
               className="mt-3 w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--text-primary)] outline-none transition focus:border-[var(--freya-blue)]"
             />
           </div>
@@ -100,7 +100,9 @@ export default function ProductPDFProductSelectorModal({
             <div className="text-xs text-[var(--text-secondary)]">
               {selectedModel && filterType === "model"
                 ? (isJa ? `モデル「${selectedModel}」で絞り込み中` : `Filtered to model ${selectedModel}.`)
-                : (isJa ? "一致するすべての製品を表示中" : "Showing all matching products.")}
+                : selectedFactory && filterType === "factory"
+                  ? (isJa ? `工場「${selectedFactory}」で絞り込み中` : `Filtered to factory ${selectedFactory}.`)
+                  : (isJa ? "一致するすべての製品を表示中" : "Showing all matching products.")}
             </div>
 
             <div className="flex items-center gap-2">
@@ -125,7 +127,8 @@ export default function ProductPDFProductSelectorModal({
             {visibleProducts.length ? (
               <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {visibleProducts.map((product) => {
-                  const serialNumber = String(product?.背番号 || "");
+                  const serialNumber = getProductKey(product);
+                  const hasSerial = Boolean(String(product?.背番号 || "").trim());
                   const checked = draftSelection.has(serialNumber);
 
                   return (
@@ -147,8 +150,12 @@ export default function ProductPDFProductSelectorModal({
 
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-xs font-bold text-[var(--text-primary)]">{serialNumber}</div>
-                        <div className="truncate text-[11px] text-[var(--text-secondary)]">{product?.品番 || "—"}</div>
-                        <div className="truncate text-[10px] text-[var(--text-muted)]">{product?.モデル || (isJa ? "モデル未設定" : "No model")}</div>
+                        <div className="truncate text-[11px] text-[var(--text-secondary)]">
+                          {hasSerial ? (product?.品番 || "—") : (isJa ? "背番号なし (品番で紐付け)" : "No 背番号 (linked by 品番)")}
+                        </div>
+                        <div className="truncate text-[10px] text-[var(--text-muted)]">
+                          {[product?.モデル || (isJa ? "モデル未設定" : "No model"), product?.工場].filter(Boolean).join(" · ")}
+                        </div>
                       </div>
                     </label>
                   );

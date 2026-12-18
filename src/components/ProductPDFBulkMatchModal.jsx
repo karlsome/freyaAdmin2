@@ -6,6 +6,7 @@ export default function ProductPDFBulkMatchModal({
   open,
   matchData,
   selectedSerialNumbers = [],
+  productMap = new Map(),
   onClose,
   onConfirm,
 }) {
@@ -24,6 +25,12 @@ export default function ProductPDFBulkMatchModal({
   const toAssign = Array.isArray(matchData.toAssign) ? matchData.toAssign : [];
   const unassignedSerials = Array.isArray(matchData.unassignedSerials) ? matchData.unassignedSerials : [];
   const totalFiles = matched.length + toAssign.length;
+
+  // "CC06 · GN529-03804", or just the 品番 for items without a 背番号
+  function describeKey(key) {
+    const hinban = productMap.get(key)?.品番;
+    return hinban && hinban !== key ? `${key} · ${hinban}` : key;
+  }
 
   function handleConfirm() {
     const assignments = [
@@ -78,7 +85,7 @@ export default function ProductPDFBulkMatchModal({
             {matched.length ? matched.map((item) => (
               <div key={`${item.file.name}-${item.serialNumber}`} className="flex items-center justify-between gap-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs">
                 <span className="truncate text-[var(--text-primary)]">{item.file.name}</span>
-                <span className="shrink-0 font-bold text-[var(--freya-blue)]">{item.serialNumber}</span>
+                <span className="shrink-0 font-bold text-[var(--freya-blue)]">{describeKey(item.serialNumber)}</span>
               </div>
             )) : (
               <div className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--text-muted)]">
@@ -98,7 +105,7 @@ export default function ProductPDFBulkMatchModal({
                 <div className="text-xs font-bold text-[var(--text-primary)]">{item.file.name}</div>
                 <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                   {item.candidates?.length
-                    ? `${isJa ? "候補: " : "Candidates: "}${item.candidates.join(", ")}`
+                    ? `${isJa ? "候補: " : "Candidates: "}${item.candidates.map(describeKey).join(", ")}`
                     : (isJa ? "一致するファイル名が見つかりません" : "No filename match found")}
                 </div>
 
@@ -112,7 +119,7 @@ export default function ProductPDFBulkMatchModal({
                 >
                   <option value="">{isJa ? "このファイルをスキップ" : "Skip this file"}</option>
                   {selectedSerialNumbers.map((serialNumber) => (
-                    <option key={`${item.file.name}-${serialNumber}`} value={serialNumber}>{serialNumber}</option>
+                    <option key={`${item.file.name}-${serialNumber}`} value={serialNumber}>{describeKey(serialNumber)}</option>
                   ))}
                 </select>
               </div>
@@ -126,7 +133,7 @@ export default function ProductPDFBulkMatchModal({
 
         <section className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5">
           <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--text-muted)]">
-            {isJa ? "ファイルが未割り当ての背番号" : "Selected 背番号 Without a File"}
+            {isJa ? "ファイルが未割り当ての製品" : "Selected Products Without a File"}
           </div>
           <div className="mt-2 text-xs text-[var(--text-secondary)]">
             {unassignedSerials.length

@@ -1608,7 +1608,7 @@ function normalizePaginatedItems(result) {
 }
 
 export async function fetchProductPDFProducts() {
-  const cacheKey = "product_pdf_products";
+  const cacheKey = "product_pdf_products_v2";
   const cached = _getCached(cacheKey, MASTER_TTL);
   if (cached) return cached;
 
@@ -1616,7 +1616,7 @@ export async function fetchProductPDFProducts() {
     "Sasaki_Coating_MasterDB",
     "masterDB",
     {},
-    { projection: { 背番号: 1, モデル: 1, 品番: 1 } }
+    { projection: { 背番号: 1, モデル: 1, 品番: 1, 工場: 1 } }
   );
 
   const nextProducts = Array.isArray(products) ? products : [];
