@@ -2575,3 +2575,32 @@ html:not(.dark) .twin-edit-toast {
 @media (prefers-reduced-motion: reduce) {
   .goal-chip__fill--charging::after { animation: none; }
 }
+
+/* ── 第一工場 PSA line PLC values (oven temps + line panel) ── */
+.psa-plc-oven {
+  display: flex; align-items: baseline; gap: 4px;
+  padding: 2px 8px; border-radius: 999px;
+  background: rgba(255, 247, 237, 0.92); color: #9a3412;
+  border: 1px solid rgba(251, 146, 60, 0.55);
+  font-size: 10px; font-weight: 700; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.psa-plc-oven b { font-size: 12px; font-weight: 800; }
+.psa-plc-oven small { font-size: 9px; opacity: 0.8; }
+.psa-plc-panel {
+  min-width: 190px; padding: 6px 8px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94); color: #1f2937;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
+  font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.psa-plc-panel__head {
+  display: flex; justify-content: space-between; gap: 10px;
+  font-weight: 800; font-size: 10.5px; margin-bottom: 3px;
+}
+.psa-plc-panel__head small { font-weight: 600; color: #64748b; }
+.psa-plc-panel__row { display: flex; justify-content: space-between; gap: 10px; line-height: 1.5; }
+.psa-plc-panel__row span { color: #475569; }
+.psa-plc-panel__row b { font-weight: 800; }
+.psa-plc-panel__row b small { font-weight: 600; color: #64748b; margin-left: 2px; }
+.psa-plc-oven.is-stale, .psa-plc-panel.is-stale { opacity: 0.55; filter: grayscale(1); }

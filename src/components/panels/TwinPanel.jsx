@@ -44,6 +44,7 @@ export default function TwinPanel({
   onOpenCamera,
   callSounds = false,
   kensaToday = null,
+  psaLines = null,
   defectsByMachine = {},
 }) {
   const [viewKey, setViewKey] = useState(0);
@@ -397,6 +398,7 @@ export default function TwinPanel({
             liveMachines={liveMachines}
             defectsByMachine={defectsByMachine}
             kensaToday={kensaToday}
+            psaLines={psaLines}
             isCallStreamConnected={isCallStreamConnected}
             onSelectCamera={onOpenCamera}
             onOpenCallMonitor={() => setCallMonitorModalOpen(true)}

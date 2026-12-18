@@ -199,6 +199,15 @@ const Floor = memo(function Floor({ floor = KOSE_LAYOUT.floor, colors, onPointer
   );
 });
 
+// 第一工場 PSA line status from its miniPC PLC values (psaLines from /api/digital-twin):
+// line speed > 0 -> running, 0 -> idle. null = no fresh PLC data (use the tablet status).
+function psaLineStatus(plc) {
+  if (!plc || plc.stale) return null;
+  const speed = plc.values?.lineSpeed;
+  if (typeof speed !== "number") return null;
+  return speed > 0 ? "running" : "idle";
+}
+
 function SceneLabel({ position, icon, text, tone = "neutral" }) {
   return (
     <Html position={position} center zIndexRange={[20, 10]} style={{ pointerEvents: "none" }}>
@@ -1030,6 +1039,7 @@ function FactoryContents({
   liveMachines = {},
   defectsByMachine = {},
   kensaToday = null,
+  psaLines = null,
   isCallStreamConnected = false,
   onSelectCamera,
   onOpenCallMonitor,
@@ -1151,6 +1161,7 @@ function FactoryContents({
       {otherMachines.map((om) => {
         const m = machinesById[om.id];
         const Model = om.kind === "laser" ? LaserCutter : om.kind === "psaLine" ? PsaLine : SewingMachine;
+        const plc = om.kind === "psaLine" ? psaLines?.[om.id] || null : null;
         return (
           <Model
             key={om.id}
@@ -1160,7 +1171,8 @@ function FactoryContents({
             depth={om.depth}
             rotationY={om.rotationY || 0}
             mirror={Boolean(om.mirror)}
-            status={effectiveStatus(m)}
+            status={psaLineStatus(plc) || effectiveStatus(m)}
+            {...(om.kind === "psaLine" ? { plc, isJa } : {})}
             cycle={m?.cycle ?? null}
             call={callsByMachine[om.id] || null}
             selected={selectedId === om.id}
@@ -1385,12 +1397,12 @@ function FactoryContents({
         <ManasBadge layout={layout} machinesById={machinesById} liveMachines={liveMachines} callsByMachine={callsByMachine} isJa={isJa} selectedId={selectedId} onSelect={onSelect} defectsByMachine={defectsByMachine} />
       )}
 
-      {/* 倉知 RPSW / ALC02 badges */}
+      {/* 倉知 RPSW / ALC02 badges, 第一工場 PSA lines */}
       {otherMachines.map((om) => {
         const m = machinesById[om.id];
         const live = liveMachines[om.id];
         const call = callsByMachine[om.id] || null;
-        const status = effectiveStatus(m);
+        const status = (om.kind === "psaLine" && psaLineStatus(psaLines?.[om.id])) || effectiveStatus(m);
         const { value, unit } = badgeValue(m, isJa);
         const sebanggo = live?.sebanggo || m?.sebanggo || m?.activeRun?.sebanggo || null;
         return (
@@ -1697,6 +1709,7 @@ export default function FactoryScene({
   liveMachines = {},
   defectsByMachine = {},
   kensaToday = null,
+  psaLines = null,
   isCallStreamConnected = false,
   onSelectCamera,
   onOpenCallMonitor,
@@ -1799,6 +1812,7 @@ export default function FactoryScene({
           liveMachines={liveMachines}
           defectsByMachine={defectsByMachine}
           kensaToday={kensaToday}
+          psaLines={psaLines}
           isCallStreamConnected={isCallStreamConnected}
           onSelectCamera={onSelectCamera}
           onOpenCallMonitor={onOpenCallMonitor}

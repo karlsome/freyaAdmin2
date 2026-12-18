@@ -275,6 +275,7 @@ function FactoryDashboard({ factory, factories, onFactoryChange }) {
             units={units}
             hasSensors={Boolean(data?.hasCycleSensors)}
             kensaToday={data?.kensaToday || null}
+            psaLines={data?.psaLines || null}
             defectsByMachine={liveDefects.byMachine}
             onOpenCamera={(streamId) => openCamera(factory, streamId)}
           />

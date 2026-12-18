@@ -2,6 +2,7 @@ import { memo, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import StatusGlow from "./StatusGlow";
+import { Html } from "./HtmlOverlay";
 import { phaseFor, useCycleFlash } from "./twinHooks";
 
 /* 第一工場 PSA laminating line (PSA1 / PSA2), built from the line set-up drawing + photo:
@@ -131,6 +132,7 @@ function Strip({ a, b, w, material }) {
  */
 export const PsaLine = memo(function PsaLine({
   id, position, length = 12.6, depth = 4, rotationY = 0, mirror = false, status, cycle, call, selected, onSelect,
+  plc = null, isJa = true,
 }) {
   const L = length;
   const D = depth;
@@ -211,6 +213,17 @@ export const PsaLine = memo(function PsaLine({
   return (
     <group position={[position[0], 0, position[1]]} rotation={[0, rotationY, 0]}>
       <StatusGlow width={L} depth={D} status={effectiveGlowStatus} selected={selected} flashRef={flashRef} />
+      {plc && (
+        <PsaLinePlcLabels
+          plc={plc}
+          isJa={isJa}
+          zSign={mirror ? -1 : 1}
+          ovenXs={[0, 1, 2].map((zone) => ovenX0 + 0.1 + ((ovenBoxX1 - ovenX0 - 0.1) * (zone + 0.5)) / 3)}
+          ovenY={deckY + 1.75}
+          ovenZ={ovenZ}
+          panelPos={[X(0.2), 2.3, 0]}
+        />
+      )}
       <group scale={[1, 1, mirror ? -1 : 1]}>
         <group
           ref={groupRef}
@@ -384,3 +397,61 @@ export const PsaLine = memo(function PsaLine({
     </group>
   );
 });
+
+/* ── PLC values from the line's miniPC (ioT/trw_ocr → Kurachi /api/psa-line/live, every 60 s) ── */
+const fmt1 = (v) => (typeof v === "number" && Number.isFinite(v) ? v.toFixed(1) : "—");
+
+const PSA_PLC_ROWS = [
+  { ja: "ラインスピード", en: "Line speed", keys: ["lineSpeed"], unit: "m/min" },
+  { ja: "ラミネート1 L / R", en: "Gap 1 L / R", keys: ["gapLami1L", "gapLami1R"], unit: "mm" },
+  { ja: "ラミネート2 L / R", en: "Gap 2 L / R", keys: ["gapLami2L", "gapLami2R"], unit: "mm" },
+  { ja: "ラミネート3 L / R", en: "Gap 3 L / R", keys: ["gapLami3L", "gapLami3R"], unit: "mm" },
+  { ja: "コンベアギャップ", en: "Conveyor gap", keys: ["gapConveyor"], unit: "mm" },
+  { ja: "巻取張力", en: "Tension", keys: ["windTension"], unit: "%" },
+  { ja: "巻取長さ", en: "Wound length", keys: ["windLength"], unit: "m" },
+  { ja: "ロール温度 / 目標", en: "Roll temp / target", keys: ["rollTemp", "rollTempTarget"], unit: "°C" },
+  { ja: "室温 / 湿度", en: "Room / humidity", keys: ["ambientTemp", "ambientHumidity"], unit: "°C / %" },
+];
+
+function PsaLinePlcLabels({ plc, isJa, zSign, ovenXs, ovenY, ovenZ, panelPos }) {
+  const v = plc.values || {};
+  const stale = Boolean(plc.stale);
+  const at = plc.lastSuccessfulRead || plc.receivedAt;
+  const time = at ? new Date(at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" }) : "";
+  // zone 0 is at the laminate end = OVEN 3
+  const ovens = [
+    { n: 3, value: v.ovenTemp3 },
+    { n: 2, value: v.ovenTemp2 },
+    { n: 1, value: v.ovenTemp1 },
+  ];
+  return (
+    <>
+      {ovens.map((o, i) => (
+        <Html key={`oven-${o.n}`} position={[ovenXs[i], ovenY, ovenZ * zSign]} center zIndexRange={[25, 10]} style={{ pointerEvents: "none" }}>
+          <div className={`psa-plc-oven${stale ? " is-stale" : ""}`}>
+            <span>{isJa ? `炉 ${o.n}` : `Oven ${o.n}`}</span>
+            <b>{fmt1(o.value)}</b>
+            <small>°C</small>
+          </div>
+        </Html>
+      ))}
+      <Html position={[panelPos[0], panelPos[1], panelPos[2] * zSign]} center zIndexRange={[25, 10]} style={{ pointerEvents: "none" }}>
+        <div className={`psa-plc-panel${stale ? " is-stale" : ""}`}>
+          <div className="psa-plc-panel__head">
+            <span>{isJa ? "PSA2 ライン (PLC)" : "PSA2 line (PLC)"}</span>
+            <small>{stale ? (isJa ? "オフライン" : "Offline") : time}</small>
+          </div>
+          {PSA_PLC_ROWS.map((r) => (
+            <div key={r.en} className="psa-plc-panel__row">
+              <span>{isJa ? r.ja : r.en}</span>
+              <b>
+                {r.keys.map((k) => fmt1(v[k])).join(" / ")}
+                <small>{r.unit}</small>
+              </b>
+            </div>
+          ))}
+        </div>
+      </Html>
+    </>
+  );
+}
