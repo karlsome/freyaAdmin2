@@ -6,6 +6,7 @@ import SensorDevicePhotoPreviewModal from "./SensorDevicePhotoPreviewModal";
 import { useLanguage } from "../contexts/LanguageContext";
 import { fetchMasterImage } from "../services/api";
 import useEscapeClose from "../hooks/useEscapeClose";
+import FirstFactoryPlcTab from "./FirstFactoryPlcTab";
 
 /**
  * FirstFactoryDetailModal
@@ -101,6 +102,12 @@ export default function FirstFactoryDetailModal({
       key: "factory",
       label: isJa ? "現場データ" : "Factory Data",
       labelJa: "現場データ",
+    },
+    {
+      key: "plc",
+      label: isJa ? "PLC データ" : "PLC Data",
+      labelJa: "PLC データ",
+      badge: r.trwReadings?.perMinuteCount || 0,
     },
     {
       key: "spec",
@@ -330,6 +337,8 @@ export default function FirstFactoryDetailModal({
           />
 
           {/* ── Tab Content ── */}
+          {activeTab === "plc" && <FirstFactoryPlcTab key={String(r._id)} roll={r} isJa={isJa} />}
+
           {activeTab === "spec" && (
             <div className="space-y-4">
               {/* Photo Preview Card */}
