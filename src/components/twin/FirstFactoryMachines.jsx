@@ -221,7 +221,7 @@ export const PsaLine = memo(function PsaLine({
           ovenXs={[0, 1, 2].map((zone) => ovenX0 + 0.1 + ((ovenBoxX1 - ovenX0 - 0.1) * (zone + 0.5)) / 3)}
           ovenY={deckY + 1.75}
           ovenZ={ovenZ}
-          panelPos={[X(0.2), 2.3, 0]}
+          panelPos={[L / 2 + 1.6, 4.6, -D / 2]}
         />
       )}
       <group scale={[1, 1, mirror ? -1 : 1]}>

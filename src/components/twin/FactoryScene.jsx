@@ -1403,7 +1403,10 @@ function FactoryContents({
         const live = liveMachines[om.id];
         const call = callsByMachine[om.id] || null;
         const status = (om.kind === "psaLine" && psaLineStatus(psaLines?.[om.id])) || effectiveStatus(m);
-        const { value, unit } = badgeValue(m, isJa);
+        // 第一工場 PSA lines count finished rolls, not pieces
+        const { value, unit } = om.kind === "psaLine" && m?.psaRolls
+          ? { value: formatNumber(m.psaRolls.completed), unit: isJa ? "本" : (m.psaRolls.completed === 1 ? "roll" : "rolls") }
+          : badgeValue(m, isJa);
         const sebanggo = live?.sebanggo || m?.sebanggo || m?.activeRun?.sebanggo || null;
         return (
           <MachineBadge

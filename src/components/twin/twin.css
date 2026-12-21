@@ -2604,3 +2604,27 @@ html:not(.dark) .twin-edit-toast {
 .psa-plc-panel__row b { font-weight: 800; }
 .psa-plc-panel__row b small { font-weight: 600; color: #64748b; margin-left: 2px; }
 .psa-plc-oven.is-stale, .psa-plc-panel.is-stale { opacity: 0.55; filter: grayscale(1); }
+
+/* ── 第一工場 PSA: rolls per 品番 (machine drawer) ── */
+.psa-roll-card__hinban {
+  font-weight: 800; font-size: 12px; padding: 2px 8px; border-radius: 6px;
+  background: #2563eb; color: #fff; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.psa-roll-card__chip {
+  display: inline-flex; align-items: center; gap: 5px; margin-left: auto;
+  font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+}
+.psa-roll-card__chip.is-done { background: rgba(34, 197, 94, 0.14); color: #15803d; }
+.psa-roll-card__chip.is-live { background: rgba(34, 197, 94, 0.14); color: #16a34a; }
+.psa-roll-card__chip.is-partial { background: rgba(245, 158, 11, 0.16); color: #b45309; }
+.psa-roll-card__chip.is-waiting { background: rgba(148, 163, 184, 0.2); color: #64748b; }
+.psa-roll-card.is-live { border-color: rgba(34, 197, 94, 0.6); }
+.psa-roll-card.is-waiting { opacity: 0.75; }
+.psa-roll-card__progress {
+  display: flex; height: 6px; border-radius: 999px; overflow: hidden;
+  background: rgba(148, 163, 184, 0.25); margin: 8px 0 6px;
+}
+.psa-roll-card__bar-done { background: #22c55e; }
+.psa-roll-card__bar-live {
+  background: repeating-linear-gradient(45deg, #86efac 0 6px, #bbf7d0 6px 12px);
+}

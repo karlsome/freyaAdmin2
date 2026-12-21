@@ -16,6 +16,96 @@ function formatWait(sec, isJa) {
   return m ? `${m}m${r ? ` ${r}s` : ""}` : `${r}s`;
 }
 
+const PSA_GROUP_STATUS = {
+  completed: { ja: "完了", en: "Completed", cls: "is-done" },
+  inProgress: { ja: "生産中", en: "In progress", cls: "is-live" },
+  partial: { ja: "途中", en: "Not finished", cls: "is-partial" },
+  waiting: { ja: "未着手", en: "Not started", cls: "is-waiting" },
+};
+
+// 第一工場 PSA: one card per 品番 with rolls done / total, status, time and PLC length
+function PsaRollGroups({ psaRolls, isJa }) {
+  const groups = psaRolls.groups || [];
+  return (
+    <section className="twin-drawer__section" aria-label={isJa ? "品番別ロール" : "Rolls per item"}>
+      <div className="twin-drawer__section-header">
+        <span className="twin-drawer__section-title">
+          <span className="material-symbols-outlined">format_list_bulleted</span>
+          {isJa ? "品番別ロール実績" : "Rolls per item"}
+        </span>
+        <span className="twin-drawer__badge">
+          {groups.length} {isJa ? "品番" : groups.length === 1 ? "item" : "items"}
+        </span>
+      </div>
+      <div className="twin-runs-list">
+        {groups.length === 0 && (
+          <div className="twin-runs-empty">
+            <span className="material-symbols-outlined">inventory_2</span>
+            <span>{isJa ? "本日のロールはまだありません" : "No rolls yet today"}</span>
+          </div>
+        )}
+        {[...groups].reverse().map((g, i) => {
+          const st = PSA_GROUP_STATUS[g.status] || PSA_GROUP_STATUS.waiting;
+          const total = g.totalRolls || g.completed + g.scrapped + g.waiting + (g.inProgressRoll ? 1 : 0);
+          const donePct = total ? Math.min(100, ((g.completed + g.scrapped) / total) * 100) : 0;
+          const livePct = total && g.inProgressRoll ? Math.min(100 - donePct, 100 / total) : 0;
+          return (
+            <div key={`${g.hinban}-${i}`} className={`twin-run-card psa-roll-card ${st.cls}`}>
+              <div className="twin-run-card__header">
+                <div className="twin-run-card__badge-row">
+                  <span className="psa-roll-card__hinban">{g.hinban || "—"}</span>
+                  <span className={`psa-roll-card__chip ${st.cls}`}>
+                    {g.status === "inProgress" && <span className="twin-run-card__pulse-dot" />}
+                    {isJa ? st.ja : st.en}
+                  </span>
+                </div>
+                {(g.hinmei || g.kizai) && <div className="twin-run-card__hinban">{[g.hinmei, g.kizai].filter(Boolean).join(" · ")}</div>}
+              </div>
+              <div className="psa-roll-card__progress" aria-hidden="true">
+                <span className="psa-roll-card__bar-done" style={{ width: `${donePct}%` }} />
+                <span className="psa-roll-card__bar-live" style={{ width: `${livePct}%` }} />
+              </div>
+              <div className="twin-run-card__body">
+                <div className="twin-run-card__metric">
+                  <div className="twin-run-card__value">
+                    {g.completed} <small>/ {total} {isJa ? "本" : "rolls"}</small>
+                  </div>
+                  <div className="twin-run-card__sub">
+                    {g.inProgressRoll
+                      ? isJa ? `${g.inProgressRoll.rollIndex} 本目 生産中 (${g.inProgressRoll.start}〜)` : `Roll ${g.inProgressRoll.rollIndex} running (since ${g.inProgressRoll.start})`
+                      : g.waiting > 0
+                        ? isJa ? `残り ${g.waiting} 本` : `${g.waiting} to go`
+                        : isJa ? "全ロール完了" : "All rolls done"}
+                    {g.scrapped > 0 && (isJa ? ` · 廃棄 ${g.scrapped}` : ` · ${g.scrapped} scrapped`)}
+                  </div>
+                </div>
+                <div className="twin-run-card__meta">
+                  <div className="twin-run-card__time">
+                    <span className="material-symbols-outlined">schedule</span>
+                    {g.start ? `${g.start}〜${g.end || (g.status === "inProgress" ? (isJa ? "現在" : "now") : "")}` : "—"}
+                  </div>
+                  {g.lengthM > 0 && (
+                    <div className="twin-run-card__worker" title={isJa ? "PLC 計測の巻取長さ (完了ロール)" : "Wound length measured by the PLC (finished rolls)"}>
+                      <span className="material-symbols-outlined">straighten</span>
+                      {g.lengthM.toFixed(1)} m
+                    </div>
+                  )}
+                  {g.workers?.length > 0 && (
+                    <div className="twin-run-card__worker">
+                      <span className="material-symbols-outlined">person</span>
+                      {g.workers.join(", ")}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function InfoRow({ icon, label, value }) {
   return (
     <div className="twin-drawer__row">
@@ -117,6 +207,8 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
   const secondsSince = counting?.secondsSinceCycle ?? null;
   const title = together ? `${machine.id} ⇄ ${partner.id}` : machine.id;
   const showPieces = pieces !== null && pieces !== undefined;
+  // 第一工場 PSA lines: production is counted in rolls per 品番 (server: machine.psaRolls)
+  const psaRolls = machine.psaRolls || null;
 
   // Timeline & production breakdown data (prefer shared pair data if paired)
   const completedRuns = (together && machine.pair?.completedRuns?.length)
@@ -210,6 +302,22 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
       </div>
 
       {/* Big Hero Metric */}
+      {psaRolls ? (
+        <div className="twin-drawer__hero">
+          <div className="twin-drawer__hero-value">
+            {formatNumber(psaRolls.completed)}
+            <small>{isJa ? "本 完了" : psaRolls.completed === 1 ? "roll done" : "rolls done"}</small>
+          </div>
+          <div className="twin-drawer__hero-sub">
+            {psaRolls.inProgress
+              ? isJa
+                ? `生産中: ${psaRolls.inProgress.hinban}  ${psaRolls.inProgress.rollIndex} / ${psaRolls.inProgress.totalRolls} 本目 (${psaRolls.inProgress.start}〜)`
+                : `In progress: ${psaRolls.inProgress.hinban}  roll ${psaRolls.inProgress.rollIndex} of ${psaRolls.inProgress.totalRolls} (since ${psaRolls.inProgress.start})`
+              : isJa ? "生産中のロールはありません" : "No roll in progress"}
+            {psaRolls.scrapped > 0 && (isJa ? ` · 廃棄 ${psaRolls.scrapped} 本` : ` · ${psaRolls.scrapped} scrapped`)}
+          </div>
+        </div>
+      ) : (
       <div className="twin-drawer__hero">
         <div className="twin-drawer__hero-value">
           {showPieces ? formatNumber(pieces) : formatNumber(cycles || 0)}
@@ -227,6 +335,7 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
               : isJa ? "サイクルセンサー未設置" : "No cycle sensor on this machine"}
         </div>
       </div>
+      )}
 
       {/* ── Live NG of the current run + the defects behind it (3% alert / Acknowledge) ── */}
       <LiveDefectsCard
@@ -342,7 +451,11 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
         </section>
       )}
 
+      {/* ── 第一工場 PSA: rolls per 品番 ── */}
+      {psaRolls && <PsaRollGroups psaRolls={psaRolls} isJa={isJa} />}
+
       {/* ── Production Breakdown (Per-Run Lots) ── */}
+      {!psaRolls && (
       <section className="twin-drawer__section" aria-label={isJa ? "生産内訳" : "Production Breakdown"}>
         <div className="twin-drawer__section-header">
           <span className="twin-drawer__section-title">
@@ -464,6 +577,7 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
           )}
         </div>
       </section>
+      )}
 
       {/* ── Stop Call Breakdown: who called, which leader came, how long ── */}
       {stopEvents.length > 0 && (
@@ -521,8 +635,14 @@ export default function MachineDrawer({ machine, partner, isJa, factory, product
       {/* Info Rows */}
       <div className="twin-drawer__rows">
         <InfoRow icon="person" label={isJa ? "現在の作業者" : "Current Worker"} value={worker} />
-        <InfoRow icon="sell" label={isJa ? "背番号 / 品番" : "Part No. / Item"} value={sebanggo ? `${sebanggo}${hinban ? `  ·  ${hinban}` : ""}` : ""} />
-        <InfoRow icon="schedule" label={isJa ? "最後のサイクル" : "Last cycle"} value={formatAgo(secondsSince, isJa)} />
+        {psaRolls ? (
+          <InfoRow icon="sell" label={isJa ? "品番" : "Item"} value={psaRolls.inProgress?.hinban || hinban || ""} />
+        ) : (
+          <>
+            <InfoRow icon="sell" label={isJa ? "背番号 / 品番" : "Part No. / Item"} value={sebanggo ? `${sebanggo}${hinban ? `  ·  ${hinban}` : ""}` : ""} />
+            <InfoRow icon="schedule" label={isJa ? "最後のサイクル" : "Last cycle"} value={formatAgo(secondsSince, isJa)} />
+          </>
+        )}
         {machine.tableLength && (
           <InfoRow
             icon="straighten"
