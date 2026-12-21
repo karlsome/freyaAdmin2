@@ -1157,6 +1157,15 @@ export default function FactoryDetailPage({ combined = false }) {
                                   <span className="material-symbols-outlined" style={{ fontSize: 13 }}>photo_camera</span>
                                 </span>
                               )}
+                              {Array.isArray(r.extraPhotos) && r.extraPhotos.length > 0 && (
+                                <span
+                                  title={isJa ? `タブレット2の追加写真 ${r.extraPhotos.length} 枚` : `${r.extraPhotos.length} extra photo(s) from Tablet 2`}
+                                  className="h-5 px-1 rounded-[4px] bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 flex items-center justify-center gap-0.5 text-[10px] font-bold font-mono"
+                                >
+                                  <span className="material-symbols-outlined" style={{ fontSize: 13 }}>add_a_photo</span>
+                                  {r.extraPhotos.length}
+                                </span>
+                              )}
                               {hasPrint && (
                                 <span
                                   title={isJa ? "印刷履歴あり" : "Print log available"}

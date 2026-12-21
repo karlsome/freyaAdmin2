@@ -55,7 +55,72 @@ export default function FirstFactoryDetailModal({
     masterImage?.imageURL ||
     null;
 
+  // Extra label photos taken on Tablet 2 (packing) when something happened, e.g. meters thrown
+  // away and written on the raw material label: roll.extraPhotos [{url, thumbUrl, takenAt, worker, note}]
+  const extraPhotos = (Array.isArray(r.extraPhotos) ? r.extraPhotos : []).filter((p) => p && p.url);
+  const fmtTime = (t) => {
+    const d = t ? new Date(t) : null;
+    return d && !isNaN(d.getTime()) ? d.toLocaleString(isJa ? "ja-JP" : "en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  };
+  const allPhotos = [
+    ...(photoUrl ? [{
+      url: photoUrl,
+      label: isJa ? "投入時 (タブレット1)" : "At feeding (Tablet 1)",
+      details: [[isJa ? "撮影" : "Taken", isJa ? "タブレット1 (投入)" : "Tablet 1 (feeding)"]],
+    }] : []),
+    ...extraPhotos.map((p, i) => ({
+      url: p.url,
+      label: isJa ? `追加 ${i + 1} (タブレット2)` : `Extra ${i + 1} (Tablet 2)`,
+      details: [
+        [isJa ? "撮影" : "Taken", `${isJa ? "タブレット2 (包装)" : "Tablet 2 (packing)"} ${fmtTime(p.takenAt)}`],
+        ...(p.worker ? [[isJa ? "作業者" : "Worker", p.worker]] : []),
+        ...(p.note ? [[isJa ? "メモ" : "Note", p.note]] : []),
+      ],
+    })),
+  ];
+
+  const openAllPhotos = (index = 0) => {
+    if (!allPhotos.length) return;
+    setPhotoPreview({
+      eyebrow: isJa ? "材料現品票写真" : "Material Label Photos",
+      displayName: r.hinmei || r.hinban || (isJa ? "第一工場 PSA ラミネート" : "First Factory PSA Laminating"),
+      subtitle: [r.hinban, r.lotNo ? `Lot: ${r.lotNo}` : null, r.uniqueID ? `ID: ${r.uniqueID}` : null].filter(Boolean).join(" / "),
+      images: allPhotos,
+      activeIndex: index,
+    });
+  };
+
+  const extraPhotosBlock = extraPhotos.length > 0 && (
+    <div className="rounded-[6px] border border-amber-500/40 bg-amber-500/5 p-3 space-y-2">
+      <p className="text-[11px] font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5 font-mono">
+        <span className="material-symbols-outlined" style={{ fontSize: 16 }}>add_a_photo</span>
+        {isJa ? `追加写真 (タブレット2) ${extraPhotos.length} 枚` : `Extra photos (Tablet 2): ${extraPhotos.length}`}
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {extraPhotos.map((p, i) => (
+          <button
+            key={`${p.url}-${i}`}
+            type="button"
+            onClick={() => openAllPhotos((photoUrl ? 1 : 0) + i)}
+            className="flex items-start gap-2.5 text-left p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] hover:border-amber-500 transition-colors"
+            title={isJa ? "クリックして拡大表示" : "Click to enlarge"}
+          >
+            <img src={p.thumbUrl || p.url} alt="" className="w-16 h-16 object-cover rounded-[4px] border border-[var(--border)] flex-shrink-0 bg-black/5" />
+            <span className="min-w-0 text-[11px] font-mono space-y-0.5">
+              <span className="block font-bold text-[var(--text-primary)]">{isJa ? `追加 ${i + 1}` : `Extra ${i + 1}`} · {fmtTime(p.takenAt)}</span>
+              {p.worker && <span className="block text-[var(--text-muted)]">{p.worker}</span>}
+              {p.note
+                ? <span className="block text-amber-700 dark:text-amber-400 font-semibold break-words">{p.note}</span>
+                : <span className="block text-[var(--text-muted)] italic">{isJa ? "メモなし" : "No note"}</span>}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
   const handleOpenPhotoPreview = () => {
+    if (allPhotos.length > 1) { openAllPhotos(0); return; }
     if (!photoUrl) return;
     setPhotoPreview({
       eyebrow: isJa ? "材料現品票写真" : "Material Label Photo",
@@ -341,6 +406,7 @@ export default function FirstFactoryDetailModal({
 
           {activeTab === "spec" && (
             <div className="space-y-4">
+              {extraPhotosBlock}
               {/* Photo Preview Card */}
               {photoUrl ? (
                 <div className="p-3.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface-subtle)] flex flex-col sm:flex-row items-center sm:items-start gap-4">
@@ -735,6 +801,7 @@ export default function FirstFactoryDetailModal({
 
           {activeTab === "factory" && (
             <div className="space-y-4">
+              {extraPhotosBlock}
               {/* Material label photo taken on the feeding tablet */}
               {photoUrl ? (
                 <div className="p-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)] flex flex-col sm:flex-row items-center sm:items-start gap-4">
