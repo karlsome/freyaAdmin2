@@ -64,6 +64,10 @@ export default function FirstFactoryDetailModal({
     const d = t ? new Date(t) : null;
     return d && !isNaN(d.getTime()) ? d.toLocaleString(isJa ? "ja-JP" : "en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
   };
+  const tabletName = (p, ja) => (p.tablet === "tablet1" ? (ja ? "タブレット1" : "Tablet 1") : (ja ? "タブレット2" : "Tablet 2"));
+  const tabletLong = (p) => (p.tablet === "tablet1"
+    ? (isJa ? "タブレット1 (投入・履歴)" : "Tablet 1 (feeding, history)")
+    : (isJa ? "タブレット2 (包装)" : "Tablet 2 (packing)"));
   const allPhotos = [
     ...(photoUrl ? [{
       url: photoUrl,
@@ -75,9 +79,9 @@ export default function FirstFactoryDetailModal({
     }] : []),
     ...extraPhotos.map((p, i) => ({
       url: p.url,
-      label: isJa ? `追加 ${i + 1} (タブレット2)` : `Extra ${i + 1} (Tablet 2)`,
+      label: isJa ? `追加 ${i + 1} (${tabletName(p, true)})` : `Extra ${i + 1} (${tabletName(p, false)})`,
       details: [
-        [isJa ? "撮影" : "Taken", `${isJa ? "タブレット2 (包装)" : "Tablet 2 (packing)"} ${fmtTime(p.takenAt)}`],
+        [isJa ? "撮影" : "Taken", `${tabletLong(p)} ${fmtTime(p.takenAt)}`],
         ...(p.worker ? [[isJa ? "作業者" : "Worker", p.worker]] : []),
         ...(p.note ? [[isJa ? "メモ" : "Note", p.note]] : []),
       ],
@@ -122,7 +126,7 @@ export default function FirstFactoryDetailModal({
     <div className="rounded-[6px] border border-amber-500/40 bg-amber-500/5 p-3 space-y-2">
       <p className="text-[11px] font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5 font-mono">
         <span className="material-symbols-outlined" style={{ fontSize: 16 }}>add_a_photo</span>
-        {isJa ? `追加写真 (タブレット2) ${extraPhotos.length} 枚` : `Extra photos (Tablet 2): ${extraPhotos.length}`}
+        {isJa ? `追加写真 ${extraPhotos.length} 枚` : `Extra photos: ${extraPhotos.length}`}
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {extraPhotos.map((p, i) => (
@@ -135,7 +139,7 @@ export default function FirstFactoryDetailModal({
           >
             <img src={p.thumbUrl || p.url} alt="" className="w-16 h-16 object-cover rounded-[4px] border border-[var(--border)] flex-shrink-0 bg-black/5" />
             <span className="min-w-0 text-[11px] font-mono space-y-0.5">
-              <span className="block font-bold text-[var(--text-primary)]">{isJa ? `追加 ${i + 1}` : `Extra ${i + 1}`} · {fmtTime(p.takenAt)}</span>
+              <span className="block font-bold text-[var(--text-primary)]">{isJa ? `追加 ${i + 1}` : `Extra ${i + 1}`} · {tabletName(p, isJa)} · {fmtTime(p.takenAt)}</span>
               {p.worker && <span className="block text-[var(--text-muted)]">{p.worker}</span>}
               {p.note
                 ? <span className="block text-amber-700 dark:text-amber-400 font-semibold break-words">{p.note}</span>
