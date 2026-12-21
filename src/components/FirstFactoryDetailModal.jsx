@@ -58,6 +58,8 @@ export default function FirstFactoryDetailModal({
   // Extra label photos taken on Tablet 2 (packing) when something happened, e.g. meters thrown
   // away and written on the raw material label: roll.extraPhotos [{url, thumbUrl, takenAt, worker, note}]
   const extraPhotos = (Array.isArray(r.extraPhotos) ? r.extraPhotos : []).filter((p) => p && p.url);
+  // Label photo retaken on Tablet 1 while the roll was waiting in the queue: old photos kept here
+  const previousPhotos = (Array.isArray(r.previousPhotos) ? r.previousPhotos : []).filter((p) => p && p.url);
   const fmtTime = (t) => {
     const d = t ? new Date(t) : null;
     return d && !isNaN(d.getTime()) ? d.toLocaleString(isJa ? "ja-JP" : "en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
@@ -66,7 +68,10 @@ export default function FirstFactoryDetailModal({
     ...(photoUrl ? [{
       url: photoUrl,
       label: isJa ? "投入時 (タブレット1)" : "At feeding (Tablet 1)",
-      details: [[isJa ? "撮影" : "Taken", isJa ? "タブレット1 (投入)" : "Tablet 1 (feeding)"]],
+      details: [
+        [isJa ? "撮影" : "Taken", isJa ? "タブレット1 (投入)" : "Tablet 1 (feeding)"],
+        ...(r.photoRetakenAt ? [[isJa ? "撮り直し" : "Retaken", fmtTime(r.photoRetakenAt)]] : []),
+      ],
     }] : []),
     ...extraPhotos.map((p, i) => ({
       url: p.url,
@@ -75,6 +80,13 @@ export default function FirstFactoryDetailModal({
         [isJa ? "撮影" : "Taken", `${isJa ? "タブレット2 (包装)" : "Tablet 2 (packing)"} ${fmtTime(p.takenAt)}`],
         ...(p.worker ? [[isJa ? "作業者" : "Worker", p.worker]] : []),
         ...(p.note ? [[isJa ? "メモ" : "Note", p.note]] : []),
+      ],
+    })),
+    ...previousPhotos.map((p, i) => ({
+      url: p.url,
+      label: isJa ? `撮り直し前 ${i + 1}` : `Before retake ${i + 1}`,
+      details: [
+        [isJa ? "差し替え" : "Replaced", `${fmtTime(p.replacedAt)}${p.replacedBy ? ` · ${p.replacedBy}` : ""}`],
       ],
     })),
   ];
@@ -90,7 +102,23 @@ export default function FirstFactoryDetailModal({
     });
   };
 
-  const extraPhotosBlock = extraPhotos.length > 0 && (
+  const retakeNote = previousPhotos.length > 0 && (
+    <button
+      type="button"
+      onClick={() => openAllPhotos(allPhotos.length - previousPhotos.length)}
+      className="w-full text-left rounded-[6px] border border-sky-500/30 bg-sky-500/5 px-3 py-2 text-[11px] font-mono text-sky-700 dark:text-sky-400 flex items-center gap-1.5 hover:border-sky-500"
+    >
+      <span className="material-symbols-outlined" style={{ fontSize: 15 }}>cameraswitch</span>
+      {isJa
+        ? `ラベル写真はタブレット1で撮り直されました (${fmtTime(r.photoRetakenAt)})。前の写真 ${previousPhotos.length} 枚を見る`
+        : `Label photo retaken on Tablet 1 (${fmtTime(r.photoRetakenAt)}). View ${previousPhotos.length} earlier photo(s)`}
+    </button>
+  );
+
+  const extraPhotosBlock = (extraPhotos.length > 0 || previousPhotos.length > 0) && (
+    <div className="space-y-2">
+    {retakeNote}
+    {extraPhotos.length > 0 && (
     <div className="rounded-[6px] border border-amber-500/40 bg-amber-500/5 p-3 space-y-2">
       <p className="text-[11px] font-bold text-amber-700 dark:text-amber-400 flex items-center gap-1.5 font-mono">
         <span className="material-symbols-outlined" style={{ fontSize: 16 }}>add_a_photo</span>
@@ -116,6 +144,8 @@ export default function FirstFactoryDetailModal({
           </button>
         ))}
       </div>
+    </div>
+    )}
     </div>
   );
 
