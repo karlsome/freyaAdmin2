@@ -24,6 +24,7 @@ export const SORT_FIELDS = {
   rolls: { value: (r) => r.rolls, numeric: true },
   completed: { value: (r) => r.completed, numeric: true },
   meters: { value: (r) => r.meters, numeric: true },
+  oldest: { value: (r) => (r.oldest ? new Date(r.oldest).getTime() : 0), numeric: true },
   required: { value: (r) => r.required, numeric: true },
   made: { value: (r) => r.made, numeric: true },
   lacking: { value: (r) => r.lacking, numeric: true },

@@ -319,6 +319,16 @@ export async function fetchFactorySpaceSummary(from, to, { byDay = false } = {})
   return data;
 }
 
+// Space view 材料在庫: rolls printed in the last `days` days and not scanned in DCP yet
+export async function fetchMaterialStock(days = 30) {
+  const key = `materialStock_${days}`;
+  const cached = _getCached(key, SENSOR_TTL);
+  if (cached) return cached;
+  const data = await _getJson(`api/factory/material-stock?days=${encodeURIComponent(days)}`);
+  _setCache(key, data);
+  return data;
+}
+
 // ─── First Factory (PSA Process) Production Data ─────────────────────────────
 export async function fetchFirstFactoryProduction(date) {
   const key = `firstFactoryProd_${date}`;

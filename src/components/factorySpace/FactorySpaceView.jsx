@@ -1,12 +1,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { clearRequiredPlanCache, fetchFactorySpaceSummary, fetchMasterFactories, fetchRequiredPlan, query as dbQuery } from "../../services/api";
+import { clearRequiredPlanCache, fetchFactorySpaceSummary, fetchMasterFactories, fetchMaterialStock, fetchRequiredPlan, query as dbQuery } from "../../services/api";
 import MasterProductDetailModal from "../MasterProductDetailModal";
 import { syncProductPlanMonths } from "../../utils/excelProductPlan";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { exportSpaceCsv, exportSpaceExcel, exportSpacePdf, sortRows, withSort, dayMetricValue } from "../../utils/factorySpaceExport";
 import { getDefectStatus } from "../../utils/statusHelpers";
 import DayRecordsModal from "./DayRecordsModal";
+import MaterialStockModal from "./MaterialStockModal";
 import RecordDetailModal from "../RecordDetailModal";
 import FirstFactoryDetailModal from "../FirstFactoryDetailModal";
 
@@ -47,13 +48,15 @@ const ANIM_MS = 360;
 const ROW_H = 26;
 const HEADER_H = 24;
 
-const PROCESS_ORDER = ["pressDB", "SRSDB", "slitDB", "kensaDB", "firstFactoryProduction", "plan"];
+const PROCESS_ORDER = ["pressDB", "SRSDB", "slitDB", "kensaDB", "firstFactoryProduction", "materialStock", "plan"];
+const STOCK_DAYS = 30; // 材料在庫: rolls printed in the last N days
 const PROCESS_META = {
   pressDB: { en: "Press", ja: "プレス", accent: "#2563eb" },
   SRSDB: { en: "SRS", ja: "SRS", accent: "#7c3aed" },
   slitDB: { en: "Slit", ja: "スリット", accent: "#0891b2" },
   kensaDB: { en: "Inspection", ja: "検査", accent: "#059669" },
   firstFactoryProduction: { en: "PSA (laminating)", ja: "PSA (ラミネート)", accent: "#d97706" },
+  materialStock: { en: "Material stock", ja: "材料在庫", accent: "#0f766e" },
   plan: { en: "Required vs made", ja: "必要数 vs 加工数", accent: "#dc2626" },
 };
 const FACTORY_COLORS = ["#d97706", "#2563eb", "#059669", "#dc2626", "#7c3aed", "#0891b2", "#db2777", "#65a30d", "#475569"];
@@ -105,6 +108,15 @@ const TEXT = {
   loading: ["Loading", "読み込み中"],
   noProduction: ["No production in this range", "この期間の生産はありません"],
   parts: ["parts", "品目"],
+  materials: ["materials", "材料"],
+  stockRolls: ["Rolls in stock", "在庫ロール"],
+  stockOldest: ["Oldest", "最古"],
+  stockWindow: ["Printed in", "対象期間"],
+  stockDaysN: ["last {n} days", "過去 {n} 日"],
+  materialSeiban: ["Material", "材料背番号"],
+  materialHinban: ["Material part no.", "材料品番"],
+  openStock: ["Show these rolls and their lots", "このロールとロットを表示"],
+  stockEmpty: ["No unscanned rolls", "未スキャンのロールはありません"],
   total: ["Total", "数量"],
   ng: ["NG", "不良"],
   rate: ["Rate", "不良率"],
@@ -283,7 +295,7 @@ function colDeltaSum(node, cols, daily, dayCount) {
   Object.entries(cols || {}).forEach(([k, d]) => {
     if (k === FLEX_COL_KEY) return;
     if (k === DAY_COL_KEY) {
-      if (daily) sum += node.kind === "plan" ? d * 2 * (node.planDays?.length ?? dayCount) : d * dayCount;
+      if (daily && node.kind !== "stock") sum += node.kind === "plan" ? d * 2 * (node.planDays?.length ?? dayCount) : d * dayCount;
     } else sum += d;
   });
   return sum;
@@ -333,14 +345,14 @@ const PLAN_W = 540; // required-vs-made table, Summary mode
 const PLAN_DAILY_BASE_W = 600; // + two day columns (required, made) per day
 function nodeWidth(node, daily, dayCount) {
   if (node.kind === "plan") return daily ? PLAN_DAILY_BASE_W + 2 * dayCount * DAY_W : PLAN_W;
-  if (!daily || node.kind === "empty") return NODE_W;
+  if (!daily || node.kind === "empty" || node.kind === "stock") return NODE_W;
   return DAILY_BASE_W + dayCount * DAY_W;
 }
 
 // Turn the API response into nodes, one per factory × process (+ one empty node
 // for a factory that made nothing in the range, so it stays on the map).
 // With per-day rows (byDay), each part row also gets row.days[date].
-function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan = null, planMade = null, planDays = [], planKind = "week", today = "" } = {}) {
+function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan = null, planMade = null, planDays = [], planKind = "week", today = "", stock = null } = {}) {
   const byId = new Map();
   const ensure = (factory, process, kind) => {
     const id = `${factory}::${process}`;
@@ -417,6 +429,25 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan =
   });
 
   if (data) addPlanNodes(byId, planMade ?? data, plan, daily, { planDays, planKind, today });
+
+  // 材料在庫 (not tied to the date range): one row per material, the rolls ride along for the pop-up
+  if (data && stock?.materials) {
+    const rows = stock.materials.map((m) => ({
+      key: m.seiban,
+      sebanggo: m.seiban,
+      hinban: m.materialHinban || "",
+      rolls: m.count,
+      oldest: m.oldest,
+      lotText: m.rolls.map((r) => r.lot).join(" "),
+      stockRolls: m.rolls,
+      days: {},
+    }));
+    const node = { id: "第一工場::materialStock", factory: "第一工場", process: "materialStock", kind: "stock", rows, stockDays: stock.days };
+    node.width = nodeWidth(node, daily, dayCount);
+    node.daySum = {};
+    node.sum = { rolls: rows.reduce((s, r) => s + r.rolls, 0), materials: rows.length, oldest: rows.reduce((o, r) => (r.oldest && (!o || r.oldest < o) ? r.oldest : o), null) };
+    byId.set(node.id, node);
+  }
 
   const seen = new Set();
   const factories = [];
@@ -673,7 +704,7 @@ function findMatches(nodes, query) {
     const meta = PROCESS_META[n.process];
     const nodeText = [n.factory, n.process, meta?.en, meta?.ja].map(norm).join(" ");
     const rowHits = n.rows.filter((r) =>
-      [r.sebanggo, r.hinban, r.labelHinban, r.hinmei].some((v) => v && norm(v).includes(q))
+      [r.sebanggo, r.hinban, r.labelHinban, r.hinmei, r.lotText].some((v) => v && norm(v).includes(q))
     );
     if (rowHits.length) rowHits.forEach((r) => out.push({ nodeId: n.id, rowKey: r.key }));
     else if (nodeText.includes(q)) out.push({ nodeId: n.id, rowKey: null });
@@ -683,7 +714,7 @@ function findMatches(nodes, query) {
 
 // ─── One table on the canvas ──────────────────────────────────────────────────
 const SpaceNode = memo(function SpaceNode({
-  node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort,
+  node, x, y, z, color, dimmed, highlighted, selected, matchedRows, activeRowKey, isJa, onMeasure, sort, onSort, onOpenStock,
   onExportNode, exportBusy, dayList, emptyDays, metric = "qty", onMetric, onOpenDay, unsyncedDays,
   cellSel, copyRef, onOpenProduct, onSelStats, onTableView, onHiddenWidth, onCopyText,
 }) {
@@ -771,7 +802,7 @@ const SpaceNode = memo(function SpaceNode({
         )}
         {node.kind !== "empty" && (
           <>
-            {daily && node.kind !== "plan" && (
+            {daily && node.kind !== "plan" && node.kind !== "stock" && (
               <div
                 data-no-drag
                 title={L("showInDays")}
@@ -793,10 +824,10 @@ const SpaceNode = memo(function SpaceNode({
                 ))}
               </div>
             )}
-            <span className={`${daily && node.kind !== "plan" ? "" : "ml-auto "}text-[10px] font-mono text-[var(--text-muted)]`}>
-              {node.rows.length} {L("parts")}
+            <span className={`${daily && node.kind !== "plan" && node.kind !== "stock" ? "" : "ml-auto "}text-[10px] font-mono text-[var(--text-muted)]`}>
+              {node.rows.length} {L(node.kind === "stock" ? "materials" : "parts")}
             </span>
-            {<NodeExportMenu
+            {node.kind !== "stock" && <NodeExportMenu
               open={menuOpen}
               setOpen={setMenuOpen}
               busy={exportBusy}
@@ -1010,6 +1041,41 @@ const SpaceNode = memo(function SpaceNode({
             activeRowKey={activeRowKey}
             {...tableProps}
           />
+        </>
+      )}
+
+      {node.kind === "stock" && (
+        <>
+          <div className="grid flex-shrink-0 grid-cols-3 gap-2 mx-3 my-2.5 p-2 rounded-[6px] border border-[var(--border)] bg-[var(--surface-subtle)]">
+            <Stat label={L("stockRolls")} value={fmt(node.sum.rolls)} />
+            <Stat label={L("stockWindow")} value={L("stockDaysN").replace("{n}", node.stockDays ?? STOCK_DAYS)} />
+            <Stat
+              label={L("stockOldest")}
+              value={node.sum.oldest ? `${new Date(node.sum.oldest).getMonth() + 1}/${new Date(node.sum.oldest).getDate()}` : "—"}
+            />
+          </div>
+          {node.rows.length === 0 ? (
+            <div className="px-3 pb-4 text-center text-xs text-[var(--text-muted)]">{L("stockEmpty")}</div>
+          ) : (
+            <NodeTable
+              columns={[
+                { label: L("materialSeiban"), sortKey: "sebanggo", width: 96, cell: (r) => r.sebanggo || "—", title: (r) => r.sebanggo, cls: () => "font-bold text-[var(--text-primary)]" },
+                { label: L("materialHinban"), sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
+                { label: L("stockOldest"), sortKey: "oldest", width: 56, right: true, cell: (r) => (r.oldest ? `${new Date(r.oldest).getMonth() + 1}/${new Date(r.oldest).getDate()}` : "—"), cls: () => "text-[var(--text-muted)]" },
+                { label: L("rolls"), sortKey: "rolls", numeric: true, width: 56, right: true, cell: (r) => fmt(r.rolls), cls: () => "font-bold text-[var(--text-primary)]", onCell: (r) => () => onOpenStock(node, r), cellTitle: L("openStock") },
+              ]}
+              rows={node.rows}
+              sumCells={[
+                { span: 3, value: L("sum") },
+                { value: fmt(node.sum.rolls) },
+              ]}
+              matchedRows={matchedRows}
+              sort={sort}
+              onSort={(key, numeric) => onSort(node.id, key, numeric)}
+              activeRowKey={activeRowKey}
+              {...tableProps}
+            />
+          )}
         </>
       )}
 
@@ -1652,6 +1718,16 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
     return () => { alive = false; };
   }, [range.from, range.to, rangeKey, dayCount]);
 
+  // 材料在庫: always "now", independent of the date range; optional (no table on error)
+  const [stock, setStock] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    fetchMaterialStock(STOCK_DAYS)
+      .then((data) => { if (alive) setStock(data); })
+      .catch(() => { if (alive) setStock(null); });
+    return () => { alive = false; };
+  }, [reloadTick]);
+
   // Required vs made: whole weeks (Mon-Sun) around the range, made up to today
   const today = todayStr();
   const planRange = useMemo(() => planRangeFor(range.from, range.to, today), [range.from, range.to, today]);
@@ -1721,8 +1797,8 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
   const dataHasDays = Boolean(result.data?.byDay);
   const daily = mode === "daily" && dailyRangeOk && dataHasDays && !loading;
   const { nodes: rawNodes, factories: allFactories } = useMemo(
-    () => buildNodes(result.data, masterFactories, { daily, dayCount, plan: planMade ? plan : null, planMade, planDays, planKind: planRange.kind, today }),
-    [result.data, masterFactories, daily, dayCount, plan, planMade, planDays, planRange.kind, today]
+    () => buildNodes(result.data, masterFactories, { daily, dayCount, plan: planMade ? plan : null, planMade, planDays, planKind: planRange.kind, today, stock }),
+    [result.data, masterFactories, daily, dayCount, plan, planMade, planDays, planRange.kind, today, stock]
   );
   // table sizes the user set (width / height per mode, column widths); kept in this browser
   const [sizes, setSizes] = useState(() => readJson(SIZE_KEY, {}));
@@ -2412,10 +2488,20 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
     const t = setTimeout(() => setProductState(""), 3000);
     return () => clearTimeout(t);
   }, [productState]);
+  const [stockTarget, setStockTarget] = useState(null); // 材料在庫 pop-up
   const modalOpenRef = useRef(false);
   useLayoutEffect(() => {
-    modalOpenRef.current = Boolean(dayTarget || recordDetail || productPeek);
-  }, [dayTarget, recordDetail, productPeek]);
+    modalOpenRef.current = Boolean(dayTarget || recordDetail || productPeek || stockTarget);
+  }, [dayTarget, recordDetail, productPeek, stockTarget]);
+  const onOpenStock = useCallback(
+    (node, row) => setStockTarget({
+      factory: node.factory,
+      processLabel: isJa ? PROCESS_META.materialStock.ja : PROCESS_META.materialStock.en,
+      days: node.stockDays ?? STOCK_DAYS,
+      row: { seiban: row.sebanggo, materialHinban: row.hinban, rolls: row.stockRolls },
+    }),
+    [isJa]
+  );
   const onOpenDay = useCallback(
     (node, row, date) => {
       const plan = node.kind === "plan";
@@ -2681,6 +2767,8 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
             const meta = PROCESS_META[n.process] ?? { en: n.process, ja: n.process };
             const value = n.kind === "psa"
               ? `${fmt(n.sum.meters)} m`
+              : n.kind === "stock"
+                ? `${fmt(n.sum.rolls)} ${isJa ? "本" : "rolls"}`
               : n.kind === "plan"
                 ? `${fmt(n.sum.made)} / ${fmt(n.sum.required)}`
                 : `${fmt(n.sum.total)}`;
@@ -3010,6 +3098,7 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
                 metric={metrics[n.id] ?? "qty"}
                 onMetric={onMetric}
                 onOpenDay={onOpenDay}
+                onOpenStock={onOpenStock}
                 unsyncedDays={daily ? unsyncedDays : null}
                 cellSel={cellSel?.nodeId === n.id ? cellSel : null}
                 copyRef={copyRef}
@@ -3252,7 +3341,8 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
       </div>
 
       {/* tells the page a pop-up is open, so Esc closes it instead of leaving focus mode */}
-      {(dayTarget || recordDetail || productPeek) && <span data-space-modal="" hidden />}
+      {(dayTarget || recordDetail || productPeek || stockTarget) && <span data-space-modal="" hidden />}
+      {stockTarget && <MaterialStockModal target={stockTarget} isJa={isJa} onClose={() => setStockTarget(null)} />}
       {dayTarget && (
         <DayRecordsModal
           target={dayTarget}

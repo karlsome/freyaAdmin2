@@ -1,0 +1,100 @@
+import ModalShell from "../ModalShell";
+
+// 材料在庫: the brand-new rolls of one material (printed by the 第一工場 label printer in
+// the last N days, not scanned in any DCP record yet). Data comes with the row; no fetch.
+
+const pad = (n) => String(n).padStart(2, "0");
+const dateTime = (v) => {
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+const ageDays = (v) => {
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? null : Math.floor((Date.now() - d.getTime()) / 86400000);
+};
+// 作業日 is stored as YYMMDD
+const workDay = (s) => (/^\d{6}$/.test(s || "") ? `${Number(s.slice(2, 4))}/${Number(s.slice(4, 6))}` : s || "—");
+
+// target: { row: { seiban, materialHinban, rolls: [...] }, days, factory, processLabel }
+export default function MaterialStockModal({ target, isJa, onClose }) {
+  const L = (en, ja) => (isJa ? ja : en);
+  const { row, days } = target;
+  const rolls = row.rolls || [];
+  const oldestAge = rolls.length ? ageDays(rolls[0].printedAt) : null;
+  const cell = "px-2.5 py-2 border-b border-[var(--border)] whitespace-nowrap";
+  const head = [L("Lot", "ロット"), L("Printed", "印刷日時"), L("Work day", "作業日"), L("Product", "品番"), L("Age", "経過")];
+
+  const tiles = [
+    [L("Rolls in stock", "在庫ロール"), rolls.length.toLocaleString()],
+    [L("Oldest", "最古"), oldestAge == null ? "—" : L(`${oldestAge} days`, `${oldestAge} 日`)],
+    [L("Newest", "最新"), rolls.length ? dateTime(rolls[rolls.length - 1].printedAt) : "—"],
+  ];
+
+  return (
+    <ModalShell
+      open
+      onClose={onClose}
+      eyebrow={`${target.factory} · ${target.processLabel}`}
+      title={`${row.seiban}${row.materialHinban ? ` · ${row.materialHinban}` : ""}`}
+      subtitle={L(
+        `Rolls printed in the last ${days} days that no DCP record has scanned yet`,
+        `過去 ${days} 日に印刷され、まだ DCP でスキャンされていないロール`
+      )}
+      maxWidth="max-w-3xl"
+      zIndex="z-[60]"
+    >
+      <div className="max-h-[75vh] overflow-y-auto px-6 py-5 space-y-5">
+        <div className="grid grid-cols-3 gap-3">
+          {tiles.map(([label, value]) => (
+            <div key={label} className="freya-card p-4">
+              <div className="freya-label">{label}</div>
+              <div className="freya-tabular mt-1.5 text-[22px] font-bold text-[var(--text-primary)]">{value}</div>
+            </div>
+          ))}
+        </div>
+
+        <section className="freya-card p-4 space-y-2 min-w-0">
+          <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">{L("Lots", "ロット一覧")}</h3>
+          {rolls.length === 0 ? (
+            <p className="py-6 text-center text-sm text-[var(--text-muted)]">{L("No rolls", "ロールはありません")}</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-[13px]">
+                <thead>
+                  <tr>
+                    {head.map((h, i) => (
+                      <th
+                        key={h}
+                        scope="col"
+                        className={`px-2.5 py-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] border-b border-[var(--border)] whitespace-nowrap ${i === 4 ? "text-right" : "text-left"}`}
+                      >
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rolls.map((r) => {
+                    const age = ageDays(r.printedAt);
+                    return (
+                      <tr key={`${r.lot}|${r.orderId}`}>
+                        <td className={`${cell} freya-tabular font-bold text-[var(--text-primary)]`}>{r.lot}</td>
+                        <td className={`${cell} freya-tabular`}>{dateTime(r.printedAt)}</td>
+                        <td className={`${cell} freya-tabular`}>{workDay(r.workDay)}</td>
+                        <td className={`${cell} text-[var(--text-muted)]`} title={r.hinban}>{r.hinban || "—"}</td>
+                        <td className={`${cell} freya-tabular text-right ${age != null && age >= 14 ? "text-amber-600 font-semibold" : "text-[var(--text-muted)]"}`}>
+                          {age == null ? "—" : L(`${age} d`, `${age} 日`)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+    </ModalShell>
+  );
+}
