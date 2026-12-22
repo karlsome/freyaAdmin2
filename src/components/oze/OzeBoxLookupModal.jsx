@@ -540,6 +540,11 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬", i
                 <div className="mt-3">
                   <p className="text-[11px] font-medium text-[var(--text-muted)]">
                     {isJa ? "ロット" : "Lots"}
+                    {lots.some((l) => l && l.approx) && (
+                      <span className="ml-1.5" title={isJa ? "複数のロット・設備の部品が混ざるため、切断機のカウントから推定した数です。" : "Pieces from several lots / machines mix on the table: estimated from the cutter counts."}>
+                        · {isJa ? "≈ = 切断カウントからの推定" : "≈ = estimated from the cutter counts"}
+                      </span>
+                    )}
                     {box.lotsRebuilt && (
                       <span className="ml-1.5" title={isJa ? "印刷時にロットが保存されなかった箱（4台グループ）。切断機の記録から、印刷時刻までにスキャンされたロットで復元。" : "Lots were not saved at print (4-machine group). Rebuilt from the cutter records: lots scanned before this box was printed."}>
                         · {isJa ? `切断記録から復元 (${fmtTime(box.lotsRebuilt.at)})` : `rebuilt from cutter records (${fmtTime(box.lotsRebuilt.at)})`}
@@ -549,7 +554,7 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬", i
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {lots.map((l, i) => (
                       <span key={i} className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border)] px-2 py-0.5 text-[11px] font-mono text-[var(--text-secondary)]">
-                        {l.source === "spare" ? (isJa ? "予備 " : "spare ") : ""}{l.prodDate ? `${l.prodDate} · ` : ""}{l.lotNumber || "—"}{l.machine ? ` · ${l.machine}` : ""}{(l.pieces ?? l.qty) ? ` · ${fmtNum(l.pieces ?? l.qty)} ${isJa ? "個" : "pcs"}` : ""}
+                        {l.source === "spare" ? (isJa ? "予備 " : "spare ") : ""}{l.prodDate ? `${l.prodDate} · ` : ""}{l.lotNumber || "—"}{l.machine ? ` · ${l.machine}` : ""}{(l.pieces ?? l.qty) ? ` · ${l.approx ? "≈" : ""}${fmtNum(l.pieces ?? l.qty)} ${isJa ? "個" : "pcs"}` : ""}
                         {l.sourceBoxId && <>{" ← "}<BoxLink id={l.sourceBoxId} onOpen={openBox} /></>}
                       </span>
                     ))}
