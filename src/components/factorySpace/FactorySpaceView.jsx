@@ -117,6 +117,9 @@ const TEXT = {
   materialHinban: ["Material part no.", "材料品番"],
   openStock: ["Show these rolls and their lots", "このロールとロットを表示"],
   stockEmpty: ["No unscanned rolls", "未スキャンのロールはありません"],
+  noFactory: ["no product in masterDB uses this material", "この材料を使う製品がマスターにありません"],
+  alsoUsedIn: ["also used in", "他の使用工場:"],
+  noFactoryNote: ["Amber: no product in masterDB uses this material yet", "オレンジ: この材料を使う製品がマスターにありません"],
   total: ["Total", "数量"],
   ng: ["NG", "不良"],
   rate: ["Rate", "不良率"],
@@ -430,23 +433,34 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan =
 
   if (data) addPlanNodes(byId, planMade ?? data, plan, daily, { planDays, planKind, today });
 
-  // 材料在庫 (not tied to the date range): one row per material, the rolls ride along for the pop-up
+  // 材料在庫 (not tied to the date range): one table per factory the material belongs to
+  // (masterDB 工場 of the products using it); materials no product uses stay with 第一工場,
+  // where they were printed. One row per material, the rolls ride along for the pop-up.
   if (data && stock?.materials) {
-    const rows = stock.materials.map((m) => ({
-      key: m.seiban,
-      sebanggo: m.seiban,
-      hinban: m.materialHinban || "",
-      rolls: m.count,
-      oldest: m.oldest,
-      lotText: m.rolls.map((r) => r.lot).join(" "),
-      stockRolls: m.rolls,
-      days: {},
-    }));
-    const node = { id: "第一工場::materialStock", factory: "第一工場", process: "materialStock", kind: "stock", rows, stockDays: stock.days };
-    node.width = nodeWidth(node, daily, dayCount);
-    node.daySum = {};
-    node.sum = { rolls: rows.reduce((s, r) => s + r.rolls, 0), materials: rows.length, oldest: rows.reduce((o, r) => (r.oldest && (!o || r.oldest < o) ? r.oldest : o), null) };
-    byId.set(node.id, node);
+    const byFactory = new Map();
+    stock.materials.forEach((m) => {
+      const factory = m.factory || "第一工場";
+      if (!byFactory.has(factory)) byFactory.set(factory, []);
+      byFactory.get(factory).push({
+        key: m.seiban,
+        sebanggo: m.seiban,
+        hinban: m.materialHinban || "",
+        rolls: m.count,
+        oldest: m.oldest,
+        noFactory: !m.factory,
+        otherFactories: Object.keys(m.factoryCounts || {}).filter((f) => f !== m.factory),
+        lotText: m.rolls.map((r) => r.lot).join(" "),
+        stockRolls: m.rolls,
+        days: {},
+      });
+    });
+    byFactory.forEach((rows, factory) => {
+      const node = { id: `${factory}::materialStock`, factory, process: "materialStock", kind: "stock", rows, stockDays: stock.days };
+      node.width = nodeWidth(node, daily, dayCount);
+      node.daySum = {};
+      node.sum = { rolls: rows.reduce((s, r) => s + r.rolls, 0), materials: rows.length, oldest: rows.reduce((o, r) => (r.oldest && (!o || r.oldest < o) ? r.oldest : o), null) };
+      byId.set(node.id, node);
+    });
   }
 
   const seen = new Set();
@@ -1059,7 +1073,11 @@ const SpaceNode = memo(function SpaceNode({
           ) : (
             <NodeTable
               columns={[
-                { label: L("materialSeiban"), sortKey: "sebanggo", width: 96, cell: (r) => r.sebanggo || "—", title: (r) => r.sebanggo, cls: () => "font-bold text-[var(--text-primary)]" },
+                {
+                  label: L("materialSeiban"), sortKey: "sebanggo", width: 96, cell: (r) => r.sebanggo || "—",
+                  title: (r) => (r.noFactory ? `${r.sebanggo} · ${L("noFactory")}` : r.otherFactories?.length ? `${r.sebanggo} · ${L("alsoUsedIn")} ${r.otherFactories.join(", ")}` : r.sebanggo),
+                  cls: (r) => (r.noFactory ? "font-bold text-amber-600" : "font-bold text-[var(--text-primary)]"),
+                },
                 { label: L("materialHinban"), sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
                 { label: L("stockOldest"), sortKey: "oldest", width: 56, right: true, cell: (r) => (r.oldest ? `${new Date(r.oldest).getMonth() + 1}/${new Date(r.oldest).getDate()}` : "—"), cls: () => "text-[var(--text-muted)]" },
                 { label: L("rolls"), sortKey: "rolls", numeric: true, width: 56, right: true, cell: (r) => fmt(r.rolls), cls: () => "font-bold text-[var(--text-primary)]", onCell: (r) => () => onOpenStock(node, r), cellTitle: L("openStock") },
@@ -1075,6 +1093,9 @@ const SpaceNode = memo(function SpaceNode({
               activeRowKey={activeRowKey}
               {...tableProps}
             />
+          )}
+          {node.rows.some((r) => r.noFactory) && (
+            <div className="flex-shrink-0 px-3 pb-2 pt-1 text-[10px] text-amber-600">{L("noFactoryNote")}</div>
           )}
         </>
       )}
@@ -2498,7 +2519,7 @@ export default function FactorySpaceView({ toolbarStart = null, toolbarEnd = nul
       factory: node.factory,
       processLabel: isJa ? PROCESS_META.materialStock.ja : PROCESS_META.materialStock.en,
       days: node.stockDays ?? STOCK_DAYS,
-      row: { seiban: row.sebanggo, materialHinban: row.hinban, rolls: row.stockRolls },
+      row: { seiban: row.sebanggo, materialHinban: row.hinban, rolls: row.stockRolls, noFactory: row.noFactory, otherFactories: row.otherFactories },
     }),
     [isJa]
   );

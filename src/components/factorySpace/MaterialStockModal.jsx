@@ -37,10 +37,11 @@ export default function MaterialStockModal({ target, isJa, onClose }) {
       onClose={onClose}
       eyebrow={`${target.factory} · ${target.processLabel}`}
       title={`${row.seiban}${row.materialHinban ? ` · ${row.materialHinban}` : ""}`}
-      subtitle={L(
-        `Rolls printed in the last ${days} days that no DCP record has scanned yet`,
-        `過去 ${days} 日に印刷され、まだ DCP でスキャンされていないロール`
-      )}
+      subtitle={[
+        L(`Rolls printed in the last ${days} days that no DCP record has scanned yet`, `過去 ${days} 日に印刷され、まだ DCP でスキャンされていないロール`),
+        row.noFactory ? L("No product in masterDB uses this material yet", "この材料を使う製品がマスターにありません") : "",
+        row.otherFactories?.length ? L(`Also used in ${row.otherFactories.join(", ")}`, `${row.otherFactories.join("・")} でも使用`) : "",
+      ].filter(Boolean).join(" · ")}
       maxWidth="max-w-3xl"
       zIndex="z-[60]"
     >
