@@ -48,7 +48,7 @@ const ANIM_MS = 360;
 const ROW_H = 26;
 const HEADER_H = 24;
 
-const PROCESS_ORDER = ["pressDB", "SRSDB", "slitDB", "kensaDB", "firstFactoryProduction", "materialStock", "plan"];
+const PROCESS_ORDER = ["pressDB", "SRSDB", "slitDB", "kensaDB", "firstFactoryProduction", "plan", "materialStock"]; // 材料在庫 last (right-most) by default
 const STOCK_DAYS = 30; // 材料在庫: rolls printed in the last N days
 const PROCESS_META = {
   pressDB: { en: "Press", ja: "プレス", accent: "#2563eb" },
