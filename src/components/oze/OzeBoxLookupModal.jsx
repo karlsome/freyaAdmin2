@@ -549,7 +549,7 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬", i
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {lots.map((l, i) => (
                       <span key={i} className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border)] px-2 py-0.5 text-[11px] font-mono text-[var(--text-secondary)]">
-                        {l.source === "spare" ? (isJa ? "予備 " : "spare ") : ""}{l.prodDate ? `${l.prodDate} · ` : ""}{l.lotNumber || "—"}{l.machine ? ` · ${l.machine}` : ""}{l.pieces ? ` · ${l.pieces}` : ""}
+                        {l.source === "spare" ? (isJa ? "予備 " : "spare ") : ""}{l.prodDate ? `${l.prodDate} · ` : ""}{l.lotNumber || "—"}{l.machine ? ` · ${l.machine}` : ""}{(l.pieces ?? l.qty) ? ` · ${fmtNum(l.pieces ?? l.qty)} ${isJa ? "個" : "pcs"}` : ""}
                         {l.sourceBoxId && <>{" ← "}<BoxLink id={l.sourceBoxId} onOpen={openBox} /></>}
                       </span>
                     ))}
