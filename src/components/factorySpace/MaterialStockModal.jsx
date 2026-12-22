@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import ModalShell from "../ModalShell";
 
 // 材料在庫: the brand-new rolls of one material (printed by the 第一工場 label printer in
@@ -16,14 +17,35 @@ const ageDays = (v) => {
 // 作業日 is stored as YYMMDD
 const workDay = (s) => (/^\d{6}$/.test(s || "") ? `${Number(s.slice(2, 4))}/${Number(s.slice(4, 6))}` : s || "—");
 
+const timeOf = (v) => {
+  const t = new Date(v).getTime();
+  return Number.isNaN(t) ? 0 : t;
+};
+const byText = (a, b) => String(a ?? "").localeCompare(String(b ?? ""), "ja", { numeric: true });
+// sortable columns; ties fall back to the lot number (natural order: 261125-2 before 261125-10)
+const COLUMNS = [
+  { key: "lot", en: "Lot", ja: "ロット", cmp: (a, b) => byText(a.lot, b.lot) },
+  { key: "printed", en: "Printed", ja: "印刷日時", cmp: (a, b) => timeOf(a.printedAt) - timeOf(b.printedAt) },
+  { key: "workDay", en: "Work day", ja: "作業日", cmp: (a, b) => byText(a.workDay, b.workDay) },
+  { key: "hinban", en: "Product", ja: "品番", cmp: (a, b) => byText(a.hinban, b.hinban) },
+  { key: "age", en: "Age", ja: "経過", right: true, cmp: (a, b) => timeOf(b.printedAt) - timeOf(a.printedAt) },
+];
+
 // target: { row: { seiban, materialHinban, rolls: [...] }, days, factory, processLabel }
 export default function MaterialStockModal({ target, isJa, onClose }) {
   const L = (en, ja) => (isJa ? ja : en);
   const { row, days } = target;
-  const rolls = row.rolls || [];
+  const rolls = useMemo(() => row.rolls || [], [row.rolls]);
   const oldestAge = rolls.length ? ageDays(rolls[0].printedAt) : null;
   const cell = "px-2.5 py-2 border-b border-[var(--border)] whitespace-nowrap";
-  const head = [L("Lot", "ロット"), L("Printed", "印刷日時"), L("Work day", "作業日"), L("Product", "品番"), L("Age", "経過")];
+  // click a header to sort by it; click again to flip the direction
+  const [sort, setSort] = useState({ key: "printed", dir: "asc" });
+  const sorted = useMemo(() => {
+    const col = COLUMNS.find((c) => c.key === sort.key) || COLUMNS[1];
+    const dir = sort.dir === "asc" ? 1 : -1;
+    return [...rolls].sort((a, b) => (col.cmp(a, b) || byText(a.lot, b.lot)) * dir);
+  }, [rolls, sort]);
+  const onSort = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
 
   const tiles = [
     [L("Rolls in stock", "在庫ロール"), rolls.length.toLocaleString()],
@@ -64,19 +86,35 @@ export default function MaterialStockModal({ target, isJa, onClose }) {
               <table className="w-full border-collapse text-[13px]">
                 <thead>
                   <tr>
-                    {head.map((h, i) => (
-                      <th
-                        key={h}
-                        scope="col"
-                        className={`px-2.5 py-2 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] border-b border-[var(--border)] whitespace-nowrap ${i === 4 ? "text-right" : "text-left"}`}
-                      >
-                        {h}
-                      </th>
-                    ))}
+                    {COLUMNS.map((c) => {
+                      const active = sort.key === c.key;
+                      return (
+                        <th
+                          key={c.key}
+                          scope="col"
+                          aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+                          className={`p-0 border-b border-[var(--border)] ${c.right ? "text-right" : "text-left"}`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onSort(c.key)}
+                            title={L("Sort", "並べ替え")}
+                            className={`inline-flex w-full items-center gap-1 px-2.5 py-2 text-[11px] font-semibold uppercase tracking-[0.04em] whitespace-nowrap cursor-pointer hover:text-[var(--text-primary)] ${
+                              c.right ? "justify-end" : ""
+                            } ${active ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]"}`}
+                          >
+                            {L(c.en, c.ja)}
+                            <span className={`material-symbols-outlined ${active ? "" : "opacity-0"}`} style={{ fontSize: 14 }}>
+                              {active && sort.dir === "desc" ? "arrow_downward" : "arrow_upward"}
+                            </span>
+                          </button>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody>
-                  {rolls.map((r) => {
+                  {sorted.map((r) => {
                     const age = ageDays(r.printedAt);
                     return (
                       <tr key={`${r.lot}|${r.orderId}`}>
