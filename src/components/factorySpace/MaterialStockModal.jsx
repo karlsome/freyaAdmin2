@@ -28,6 +28,7 @@ const COLUMNS = [
   { key: "printed", en: "Printed", ja: "印刷日時", cmp: (a, b) => timeOf(a.printedAt) - timeOf(b.printedAt) },
   { key: "workDay", en: "Work day", ja: "作業日", cmp: (a, b) => byText(a.workDay, b.workDay) },
   { key: "hinban", en: "Product", ja: "品番", cmp: (a, b) => byText(a.hinban, b.hinban) },
+  { key: "meters", en: "Meters", ja: "メートル", right: true, cmp: (a, b) => (a.meters ?? -1) - (b.meters ?? -1) },
   { key: "age", en: "Age", ja: "経過", right: true, cmp: (a, b) => timeOf(b.printedAt) - timeOf(a.printedAt) },
 ];
 
@@ -47,8 +48,9 @@ export default function MaterialStockModal({ target, isJa, onClose }) {
   }, [rolls, sort]);
   const onSort = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
 
+  const totalMeters = Math.round(rolls.reduce((s, r) => s + (r.meters || 0), 0) * 10) / 10;
   const tiles = [
-    [L("Rolls in stock", "在庫ロール"), rolls.length.toLocaleString()],
+    [L("Rolls in stock", "在庫ロール"), `${rolls.length.toLocaleString()} · ${totalMeters.toLocaleString()} m`],
     [L("Oldest", "最古"), oldestAge == null ? "—" : L(`${oldestAge} days`, `${oldestAge} 日`)],
     [L("Newest", "最新"), rolls.length ? dateTime(rolls[rolls.length - 1].printedAt) : "—"],
   ];
@@ -122,6 +124,7 @@ export default function MaterialStockModal({ target, isJa, onClose }) {
                         <td className={`${cell} freya-tabular`}>{dateTime(r.printedAt)}</td>
                         <td className={`${cell} freya-tabular`}>{workDay(r.workDay)}</td>
                         <td className={`${cell} text-[var(--text-muted)]`} title={r.hinban}>{r.hinban || "—"}</td>
+                        <td className={`${cell} freya-tabular text-right text-[var(--text-primary)]`}>{r.meters == null ? "—" : `${r.meters.toLocaleString()} m`}</td>
                         <td className={`${cell} freya-tabular text-right ${age != null && age >= 14 ? "text-amber-600 font-semibold" : "text-[var(--text-muted)]"}`}>
                           {age == null ? "—" : L(`${age} d`, `${age} 日`)}
                         </td>

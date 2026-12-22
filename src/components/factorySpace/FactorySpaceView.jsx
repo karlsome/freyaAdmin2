@@ -33,7 +33,7 @@ const HIDDEN_KEY = "freya.factorySpace.hidden.v1"; // factories the user hid: [n
 const HIDDEN_PROC_KEY = "freya.factorySpace.hiddenProcesses.v1"; // table types hidden in every factory: [process, ...]
 
 const NODE_W = 400; // summary table width
-const STOCK_W = 450; // 材料在庫 table: wide enough for every header and a full 材料品番
+const STOCK_W = 530; // 材料在庫 table: wide enough for every header and a full 材料品番
 const DAY_W = 58; // one day column in daily mode
 const DAILY_BASE_W = 410; // daily table width without the day columns
 const MAX_DAILY_DAYS = 31; // a whole month
@@ -117,6 +117,9 @@ const TEXT = {
   materialSeiban: ["Material", "材料背番号"],
   materialHinban: ["Material part no.", "材料品番"],
   openStock: ["Show these rolls and their lots", "このロールとロットを表示"],
+  stockMeters: ["Meters", "メートル"],
+  metersHint: ["Roll length from the material master (梱包数) × rolls", "材料マスターの梱包数 (ロール長) × ロール数"],
+  metersPartial: ["{n} roll(s) have no length in the material master", "{n} 本は材料マスターに長さがありません"],
   stockEmpty: ["No unscanned rolls", "未スキャンのロールはありません"],
   noFactory: ["no product in masterDB uses this material", "この材料を使う製品がマスターにありません"],
   alsoUsedIn: ["also used in", "他の使用工場:"],
@@ -448,6 +451,8 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan =
         sebanggo: m.seiban,
         hinban: m.materialHinban || "",
         rolls: m.count,
+        meters: m.meters,
+        metersUnknown: m.metersUnknown || 0,
         oldest: m.oldest,
         noFactory: !m.factory,
         otherFactories: Object.keys(m.factoryCounts || {}).filter((f) => f !== m.factory),
@@ -460,7 +465,7 @@ function buildNodes(data, masterFactories, { daily = false, dayCount = 1, plan =
       const node = { id: `${factory}::materialStock`, factory, process: "materialStock", kind: "stock", rows, stockDays: stock.days };
       node.width = nodeWidth(node, daily, dayCount);
       node.daySum = {};
-      node.sum = { rolls: rows.reduce((s, r) => s + r.rolls, 0), materials: rows.length, oldest: rows.reduce((o, r) => (r.oldest && (!o || r.oldest < o) ? r.oldest : o), null) };
+      node.sum = { rolls: rows.reduce((s, r) => s + r.rolls, 0), meters: Math.round(rows.reduce((s, r) => s + (r.meters || 0), 0) * 10) / 10, materials: rows.length, oldest: rows.reduce((o, r) => (r.oldest && (!o || r.oldest < o) ? r.oldest : o), null) };
       byId.set(node.id, node);
     });
   }
@@ -1083,11 +1088,19 @@ const SpaceNode = memo(function SpaceNode({
                 { label: L("materialHinban"), sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
                 { label: L("stockOldest"), sortKey: "oldest", width: 78, right: true, cell: (r) => (r.oldest ? `${new Date(r.oldest).getMonth() + 1}/${new Date(r.oldest).getDate()}` : "—"), cls: () => "text-[var(--text-muted)]" },
                 { label: L("rolls"), sortKey: "rolls", numeric: true, width: 70, right: true, cell: (r) => fmt(r.rolls), cls: () => "font-bold text-[var(--text-primary)]", onCell: (r) => () => onOpenStock(node, r), cellTitle: L("openStock") },
+                {
+                  label: L("stockMeters"), sortKey: "meters", numeric: true, width: 80, right: true,
+                  cell: (r) => (r.meters == null ? "—" : `${fmt(r.meters)}${r.metersUnknown ? "+" : ""}`),
+                  title: (r) => (r.metersUnknown ? L("metersPartial").replace("{n}", r.metersUnknown) : L("metersHint")),
+                  cls: () => "text-[var(--text-primary)]",
+                  onCell: (r) => () => onOpenStock(node, r), cellTitle: L("openStock"),
+                },
               ]}
               rows={node.rows}
               sumCells={[
                 { span: 3, value: L("sum") },
                 { value: fmt(node.sum.rolls) },
+                { value: fmt(node.sum.meters) },
               ]}
               matchedRows={matchedRows}
               sort={sort}
