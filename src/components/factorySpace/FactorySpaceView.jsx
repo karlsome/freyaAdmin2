@@ -33,6 +33,7 @@ const HIDDEN_KEY = "freya.factorySpace.hidden.v1"; // factories the user hid: [n
 const HIDDEN_PROC_KEY = "freya.factorySpace.hiddenProcesses.v1"; // table types hidden in every factory: [process, ...]
 
 const NODE_W = 400; // summary table width
+const STOCK_W = 450; // 材料在庫 table: wide enough for every header and a full 材料品番
 const DAY_W = 58; // one day column in daily mode
 const DAILY_BASE_W = 410; // daily table width without the day columns
 const MAX_DAILY_DAYS = 31; // a whole month
@@ -348,7 +349,8 @@ const PLAN_W = 540; // required-vs-made table, Summary mode
 const PLAN_DAILY_BASE_W = 600; // + two day columns (required, made) per day
 function nodeWidth(node, daily, dayCount) {
   if (node.kind === "plan") return daily ? PLAN_DAILY_BASE_W + 2 * dayCount * DAY_W : PLAN_W;
-  if (!daily || node.kind === "empty" || node.kind === "stock") return NODE_W;
+  if (node.kind === "stock") return STOCK_W;
+  if (!daily || node.kind === "empty") return NODE_W;
   return DAILY_BASE_W + dayCount * DAY_W;
 }
 
@@ -1079,8 +1081,8 @@ const SpaceNode = memo(function SpaceNode({
                   cls: (r) => (r.noFactory ? "font-bold text-amber-600" : "font-bold text-[var(--text-primary)]"),
                 },
                 { label: L("materialHinban"), sortKey: "hinban", cell: (r) => r.hinban || "—", title: (r) => r.hinban, cls: () => "text-[var(--text-muted)]" },
-                { label: L("stockOldest"), sortKey: "oldest", width: 56, right: true, cell: (r) => (r.oldest ? `${new Date(r.oldest).getMonth() + 1}/${new Date(r.oldest).getDate()}` : "—"), cls: () => "text-[var(--text-muted)]" },
-                { label: L("rolls"), sortKey: "rolls", numeric: true, width: 56, right: true, cell: (r) => fmt(r.rolls), cls: () => "font-bold text-[var(--text-primary)]", onCell: (r) => () => onOpenStock(node, r), cellTitle: L("openStock") },
+                { label: L("stockOldest"), sortKey: "oldest", width: 78, right: true, cell: (r) => (r.oldest ? `${new Date(r.oldest).getMonth() + 1}/${new Date(r.oldest).getDate()}` : "—"), cls: () => "text-[var(--text-muted)]" },
+                { label: L("rolls"), sortKey: "rolls", numeric: true, width: 70, right: true, cell: (r) => fmt(r.rolls), cls: () => "font-bold text-[var(--text-primary)]", onCell: (r) => () => onOpenStock(node, r), cellTitle: L("openStock") },
               ]}
               rows={node.rows}
               sumCells={[
