@@ -17,6 +17,18 @@ import RecordEditModal from "./RecordEditModal";
 import { useLanguage } from "../contexts/LanguageContext";
 import useEscapeClose from "../hooks/useEscapeClose";
 import { getMaterialLabelImages } from "../utils/scna";
+import OzeBoxLookupModal from "./oze/OzeBoxLookupModal";
+
+// A box ID that opens the box lookup (lots, qty, process chain). Plain text when there is no handler (SCNA).
+function BoxIdLink({ id, onOpen, children }) {
+  if (!id || !onOpen) return <>{children ?? id}</>;
+  return (
+    <button type="button" onClick={() => onOpen(id)} title="Open box"
+      className="font-mono text-[var(--freya-blue)] hover:underline text-left break-all">
+      {children ?? id}
+    </button>
+  );
+}
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 export const PROCESS_ACCENT = {
@@ -437,7 +449,7 @@ function OzeKensaRow({ label, children }) {
     </div>
   );
 }
-function OzeKensaSection({ record }) {
+function OzeKensaSection({ record, onOpenBox }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const type = record?.Kensa_Type;
@@ -523,7 +535,7 @@ function OzeKensaSection({ record }) {
                 <tbody>
                   {printed.map((b, i) => (
                     <tr key={i} className="border-b border-[var(--border)] last:border-0">
-                      <td className={`${td} font-mono`}>{b.boxId || (isJa ? "（IDなし）" : "(no ID)")}{b.partial ? <span className="ml-1 text-[var(--text-muted)]">{isJa ? "部分" : "partial"}</span> : null}</td>
+                      <td className={`${td} font-mono`}>{b.boxId ? <BoxIdLink id={b.boxId} onOpen={onOpenBox} /> : (isJa ? "（IDなし）" : "(no ID)")}{b.partial ? <span className="ml-1 text-[var(--text-muted)]">{isJa ? "部分" : "partial"}</span> : null}</td>
                       <td className={td}>{layoutText(b.layout)}</td>
                       {printed.some((x) => x.qtyIn != null) && <td className={`${td} font-mono`}>{num(b.qtyIn)}</td>}
                       {printed.some((x) => x.qtyIn != null) && <td className={`${td} font-mono`}>{num(b.ng)}</td>}
@@ -555,7 +567,7 @@ function isMaterialLotEntry(d) {
   return !!d && typeof d === "object" && !isBoxEntry(d) && d.lotNumber != null;
 }
 
-function KensaTraceSection({ record, processName }) {
+function KensaTraceSection({ record, processName, onOpenBox }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const toArr = (v) => (Array.isArray(v) ? v : []);
@@ -593,9 +605,12 @@ function KensaTraceSection({ record, processName }) {
   const ngEntries = (ng) => Object.entries(ng && typeof ng === "object" ? ng : {}).filter(([, v]) => Number(v) > 0);
   const th = "px-3 py-2 text-left uppercase tracking-[0.04em] text-[var(--text-muted)] text-[11px] font-semibold";
   const td = "px-3 py-2 text-xs text-[var(--text-primary)] align-top";
-  const Chip = ({ children, danger }) => (
+  const Chip = ({ children, danger, boxId }) => (boxId && onOpenBox ? (
+    <button type="button" onClick={() => onOpenBox(boxId)} title={isJa ? "箱の中身を見る" : "See what is in this box"}
+      className="inline-block px-2 py-0.5 rounded-[4px] border text-[11px] font-mono freya-tabular border-[var(--border)] text-[var(--freya-blue)] bg-[var(--surface)] hover:border-[var(--freya-blue)] hover:underline">{children}</button>
+  ) : (
     <span className={`inline-block px-2 py-0.5 rounded-[4px] border text-[11px] font-mono freya-tabular ${danger ? "border-[var(--semantic-error)]/40 text-[var(--semantic-error)]" : "border-[var(--border)] text-[var(--text-secondary)]"} bg-[var(--surface)]`}>{children}</span>
-  );
+  ));
   const Block = ({ title, children }) => (
     <div>
       <p className="text-[11px] font-semibold text-[var(--text-muted)] mb-2 uppercase tracking-[0.04em]">{title}</p>
@@ -615,7 +630,7 @@ function KensaTraceSection({ record, processName }) {
           <div className="grid grid-cols-1 gap-3">
             {kensaBoxes.length > 0 && (
               <Block title={isJa ? "検査ボックスID" : "Kensa Box IDs"}>
-                <div className="flex flex-wrap gap-1.5">{kensaBoxes.map((b) => <Chip key={b}>{b}</Chip>)}</div>
+                <div className="flex flex-wrap gap-1.5">{kensaBoxes.map((b) => <Chip key={b} boxId={b}>{b}</Chip>)}</div>
               </Block>
             )}
             {record.Run_ID && (
@@ -623,7 +638,7 @@ function KensaTraceSection({ record, processName }) {
             )}
             {inputBoxes.length > 0 && !(isPress && printedBoxes.length > 0) && (
               <Block title={isPress ? (isJa ? "印刷ボックスID" : "Printed Box IDs") : (isJa ? "投入ボックスID" : "Input Box IDs")}>
-                <div className="flex flex-wrap gap-1.5">{inputBoxes.map((b) => <Chip key={b}>{b}</Chip>)}</div>
+                <div className="flex flex-wrap gap-1.5">{inputBoxes.map((b) => <Chip key={b} boxId={b}>{b}</Chip>)}</div>
               </Block>
             )}
             {bypass && (
@@ -652,7 +667,7 @@ function KensaTraceSection({ record, processName }) {
                 <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
                   {printedBoxes.map((b, i) => (
                     <tr key={`${b.boxId || "noid"}-${i}`}>
-                      <td className={`${td} font-mono`}>{b.boxId || <span className="text-[var(--text-muted)]">{isJa ? "(IDなし・サーバー未接続)" : "(no ID — server offline)"}</span>}</td>
+                      <td className={`${td} font-mono`}>{b.boxId ? <BoxIdLink id={b.boxId} onOpen={onOpenBox} /> : <span className="text-[var(--text-muted)]">{isJa ? "(IDなし・サーバー未接続)" : "(no ID — server offline)"}</span>}</td>
                       <td className={`${td} text-right font-mono freya-tabular`}>{num(b.qty)}</td>
                       <td className={td}>
                         <div className="flex flex-wrap gap-1">
@@ -709,7 +724,7 @@ function KensaTraceSection({ record, processName }) {
                     return (
                       <tr key={`${d.boxId || d.srsId || "legacy"}-${i}`}>
                         <td className={`${td} font-mono`}>
-                          {d.boxId || d.srsId || (isJa ? "(ラベルなし)" : "(no label)")}
+                          {d.boxId ? <BoxIdLink id={d.boxId} onOpen={onOpenBox} /> : (d.srsId || (isJa ? "(ラベルなし)" : "(no label)"))}
                           {d.srsId && d.boxId ? <div className="text-[var(--text-muted)]">SRS {d.srsId}</div> : null}
                           {d.legacy ? <div className="text-[var(--text-muted)]">legacy</div> : null}
                         </td>
@@ -904,6 +919,8 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
   // Read-only peek at this item's masterDB record (品番 / 背番号 links, image overlay)
   const [masterPeek, setMasterPeek] = useState(null); // masterDB doc
   const [masterPeekState, setMasterPeekState] = useState(""); // "" | "loading" | "missing"
+  // Box ID clicked in the kensa / traceability sections -> 小瀬 box lookup (ozeBoxDB). SCNA boxes live elsewhere.
+  const [boxPeek, setBoxPeek] = useState("");
 
   async function openMasterPeek(by) {
     const hinban = String(record?.["品番"] || "").trim();
@@ -1045,6 +1062,12 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
   const materialLots = record["材料ロット"]
     ? String(record["材料ロット"]).split(",").map((l) => l.trim()).filter(Boolean)
     : [];
+  // Lots the box lookup falls back on when a box saved none: 材料ロット + material Lot_Details of this record
+  const boxFallbackLots = Array.from(new Set([
+    ...materialLots,
+    ...(Array.isArray(record.Lot_Details) ? record.Lot_Details : []).filter(isMaterialLotEntry).map((l) => String(l.lotNumber)),
+  ]));
+  const openBox = /SCNA/i.test(String(record["工場"] || "")) ? null : (id) => setBoxPeek(String(id || ""));
 
   const SKIP    = new Set(["_id", "_source", "__v", "非不良廃棄_詳細"]);
   const entries = Object.entries(record).filter(([k]) => !SKIP.has(k) && record[k] != null && record[k] !== "");
@@ -1414,8 +1437,8 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
         )}
 
         {/* New-format kensa: boxes, lots, spare, stop calls (renders nothing for legacy records) */}
-        <OzeKensaSection record={record} />
-        <KensaTraceSection record={record} processName={processName} />
+        <OzeKensaSection record={record} onOpenBox={openBox} />
+        <KensaTraceSection record={record} processName={processName} onOpenBox={openBox} />
 
         {/* Uploaded photos — collapsible */}
         {(() => {
@@ -1523,6 +1546,17 @@ export default function RecordDetailModal({ record, processName, onClose, onLotC
         loadLinkedProductOptions={searchApprovalMasterProducts}
         loadFieldPickerOptions={loadFieldPickerOptions}
       />
+      {boxPeek && (
+        <OzeBoxLookupModal
+          open
+          onClose={() => setBoxPeek("")}
+          factory={record["工場"] || "小瀬"}
+          initialBoxId={boxPeek}
+          fallbackLots={boxFallbackLots}
+          zIndex="z-[80]"
+          recordZIndex="z-[90]"
+        />
+      )}
       {masterPeek && (
         <MasterProductDetailModal
           open

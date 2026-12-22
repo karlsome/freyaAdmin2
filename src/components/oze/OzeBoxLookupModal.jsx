@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import ModalShell from "../ModalShell";
 import RecordDetailModal from "../RecordDetailModal";
 import { useLanguage } from "../../contexts/LanguageContext";
@@ -302,7 +302,10 @@ function VoidLogTable({ rows, isJa, onOpen }) {
   );
 }
 
-export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" }) {
+// initialBoxId: open straight on this box (box ID links in the record details).
+// fallbackLots: material lot numbers of the record the box came from, shown when the box itself saved none
+// (inline kensa on a machine group saved boxes with lots: [] until the tablet fix).
+export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬", initialBoxId = "", fallbackLots = [], zIndex = "z-50", recordZIndex = "z-[70]" }) {
   const { language } = useLanguage();
   const isJa = language === "ja";
   const [mode, setMode] = useState("box"); // box | sebanggo | pending
@@ -317,6 +320,11 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
   const [voidLog, setVoidLog] = useState(null); // rows of the void trace
   const [voidDays, setVoidDays] = useState(7);
   const [voidAction, setVoidAction] = useState("");
+
+  useEffect(() => {
+    if (open && initialBoxId) { setMode("box"); setInput(initialBoxId); setHistory([]); setList(null); openBox(initialBoxId); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialBoxId]);
 
   function remember() {
     if (box || list) setHistory((h) => [...h.slice(-19), { box, list }]);
@@ -410,6 +418,9 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
   const stages = Array.isArray(box?.stages) ? box.stages : [];
   const used = Array.isArray(box?.usedAsSpare) ? box.usedAsSpare : [];
   const lots = Array.isArray(box?.lots) ? box.lots : [];
+  const shownFallback = box && !box.legacyStock && !lots.some((l) => l && l.source !== "spare")
+    ? Array.from(new Set((Array.isArray(fallbackLots) ? fallbackLots : []).map((x) => String(x || "").trim()).filter(Boolean)))
+    : [];
 
   return (
     <ModalShell
@@ -420,6 +431,7 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
       subtitle={isJa ? "箱のQRをスキャンするか、ボックスIDを入力" : "Scan the box QR or type a box ID"}
       maxWidth="max-w-4xl"
       align="start"
+      zIndex={zIndex}
     >
       <div className="space-y-4" data-testid="oze-box-lookup">
         <div className="flex flex-wrap gap-1.5">
@@ -537,6 +549,21 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
                   </div>
                 </div>
               )}
+              {shownFallback.length > 0 && (
+                <div className="mt-3">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">{isJa ? "材料ロット（この記録のロット）" : "Material lots (from this record)"}</p>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {shownFallback.map((n) => (
+                      <span key={n} className="inline-flex items-center rounded-[4px] border border-[var(--border)] px-2 py-0.5 text-[11px] font-mono text-[var(--text-secondary)]">{n}</span>
+                    ))}
+                  </div>
+                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+                    {isJa
+                      ? "この箱にはロットが保存されていません。検査記録の材料ロットを表示しています（この箱に入っているのはこの中のどれか）。"
+                      : "This box saved no lots of its own. These are the record's material lots: the box's pieces came from one or more of them."}
+                  </p>
+                </div>
+              )}
             </div>
 
             <div>
@@ -566,7 +593,7 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬" })
         )}
       </div>
       {record && (
-        <RecordDetailModal record={record.rec} processName={record.processName} onClose={() => setRecord(null)} zIndex="z-[70]" />
+        <RecordDetailModal record={record.rec} processName={record.processName} onClose={() => setRecord(null)} zIndex={recordZIndex} />
       )}
     </ModalShell>
   );
