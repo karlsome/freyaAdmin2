@@ -538,7 +538,14 @@ export default function OzeBoxLookupModal({ open, onClose, factory = "小瀬", i
               </dl>
               {lots.length > 0 && (
                 <div className="mt-3">
-                  <p className="text-[11px] font-medium text-[var(--text-muted)]">{isJa ? "ロット" : "Lots"}</p>
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    {isJa ? "ロット" : "Lots"}
+                    {box.lotsRebuilt && (
+                      <span className="ml-1.5" title={isJa ? "印刷時にロットが保存されなかった箱（4台グループ）。切断機の記録から、印刷時刻までにスキャンされたロットで復元。" : "Lots were not saved at print (4-machine group). Rebuilt from the cutter records: lots scanned before this box was printed."}>
+                        · {isJa ? `切断記録から復元 (${fmtTime(box.lotsRebuilt.at)})` : `rebuilt from cutter records (${fmtTime(box.lotsRebuilt.at)})`}
+                      </span>
+                    )}
+                  </p>
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     {lots.map((l, i) => (
                       <span key={i} className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border)] px-2 py-0.5 text-[11px] font-mono text-[var(--text-secondary)]">
